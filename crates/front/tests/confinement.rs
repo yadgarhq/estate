@@ -39,6 +39,8 @@
 //! targets on nineteen addresses, so an all-dropped run takes about 57.0s and
 //! one acceptance finishes red at about 54s. `reference.toml`'s `inventory`
 //! is the closed set of `yadgar` Services the targets are checked against.
+//! Tag P6 (2026-12-23) added `tag`, `tag-db` and `tag-db-mariadb`: sixteen
+//! targets on twenty-four addresses, about 72.0s all-dropped, red at about 69s.
 //!
 //! **THE DEADLINE MACHINERY IS GONE, AND IT WAS REMOVED RATHER THAN RE-DATED
 //! (ADR-0687).** This file carried a paragraph reading "**THE RED CARRIES A

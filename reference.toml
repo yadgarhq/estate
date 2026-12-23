@@ -230,9 +230,11 @@ inventory = [
 
 # THE RENDER THE INVENTORY WAS LAST CHECKED AGAINST: every `/Service//` and
 # `k8s.mariadb.com/MariaDB//` line of argocd's `scripts/gates/yadgar_render.sha256`,
-# copied verbatim (yaadgaar #538). Re-pinned 2026-12-23 for pin 0.55.9 (tag P6):
-# three lines added (`/Service//tag`, `/Service//tag-db`,
-# `k8s.mariadb.com/MariaDB//tag-db-mariadb`), none moved. Re-pinned 2026-11-07 for pin 0.51.117 (the
+# copied verbatim (yaadgaar #538). LAST RE-PINNED 2026-12-23 for pin 0.55.9 at
+# argocd main `ce52379` (tag P6): three lines added (`/Service//tag`,
+# `/Service//tag-db`, `k8s.mariadb.com/MariaDB//tag-db-mariadb`), none moved.
+#
+# Re-pinned 2026-11-07 for pin 0.51.117 (the
 # argocd hand-pin head `f167a24`): only `/Service//gateway` moved, by gateway#183's
 # `Prune=false` annotation; its ports did not change. First copied 2026-11-03 at
 # argocd `a734235`, pin 0.50.0, and re-derived that day by `helm template` of that pin with argocd's
@@ -325,7 +327,11 @@ excluded = [
 # one accepting address finishes the row red at about 54s. A run much quicker
 # than 57s means refusals, not drops: a closed port or a missing listener, the
 # vacuous pass this file warns about. Investigate it rather than read it as
-# green. The first run that reaches C-18 after ledger 1243 is the first reading
+# green. AND THE 57.0s IS THE THIRTEEN-TARGET LIST'S: with sixteen targets on
+# twenty-four addresses (tag P6, 2026-12-23) an all-dropped run takes about
+# 72.0s and one accepting address finishes red at about 69s, so a run much
+# quicker than 72s now means refusals. The first run that reaches C-18 after
+# ledger 1243 is the first reading
 # of the six added targets. If one of them ACCEPTS, that is a real finding: fix
 # the owning NetworkPolicy, never delete the target. Not every run reaches it: a run whose `verdict`
 # job decides `run=false` stops before C-18. (Before ledger 675 stage 7 retired
