@@ -20,11 +20,12 @@ from test_verdict_key import K_D41C07F
 
 import verdict
 
-# argocd when the pin was last copied: pin 0.51.117, the table and the
-# Application of the hand-pin PR head f167a24 (argocd, supersedes #259), copied
-# 2026-11-07. The decision-table world stays at d41c07f, where the frozen key
-# vectors live; `conftest.run` hands it d41c07f's lines.
-SHA_F16 = "f167a24f685825fcfcdbd697d3826487a1d82985"
+# argocd when the pin was last copied: pin 0.55.9 with the tag pair's live
+# posture, the table and the Application at argocd main ce52379 (argocd#295, tag
+# P6), copied 2026-12-23. Before that: pin 0.51.117 at f167a24, 2026-11-07. The
+# decision-table world stays at d41c07f, where the frozen key vectors live;
+# `conftest.run` hands it d41c07f's lines.
+SHA_F16 = "ce52379c50a27eb73e6cc80f7e81a0844fec22cf"
 F16 = FIXTURES / SHA_F16
 TABLE = (F16 / "yadgar_render.sha256").read_bytes()
 APP = (F16 / "yadgar.yaml").read_bytes()

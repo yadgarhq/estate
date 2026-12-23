@@ -176,6 +176,12 @@ class FakeGitHub:
         return self.routes[url]
 
 
+# SERVICES argocd main renders that d41c07f did not, BY NAME (a literal, so a
+# drift test cannot be hidden by a set derived from the render it mutates).
+# Tag P6 (argocd#294, parent 0.55.9) added the tag pair and its MariaDB.
+SERVICES_ADDED_AFTER_D41 = frozenset({"tag", "tag-db", "tag-db-mariadb", "tag-db-mariadb-internal"})
+
+
 def d41_reference() -> bytes:
     """`reference.toml`'s real inventory with d41c07f's render lines pinned.
 
@@ -185,7 +191,11 @@ def d41_reference() -> bytes:
     """
     table = (FIXTURES / SHA_D41 / "yadgar_render.sha256").read_text()
     lines = [ln for ln in table.splitlines() if "/Service//" in ln or "/MariaDB//" in ln]
-    inventory = verdict.tomllib.loads(verdict.REFERENCE_PATH.read_text())["confinement"]["inventory"]
+    inventory = [
+        entry
+        for entry in verdict.tomllib.loads(verdict.REFERENCE_PATH.read_text())["confinement"]["inventory"]
+        if entry.split(".", 1)[0] not in SERVICES_ADDED_AFTER_D41
+    ]
     return f"[confinement]\ninventory = {json.dumps(inventory)}\nrendered = {json.dumps(lines)}\n".encode()
 
 
