@@ -137,6 +137,14 @@ refusal_status = 401
 # each; `nats`, `nats-headless` (one broker pod) and `gateway` (a ClusterIP
 # Service) one each. THIRTEEN TARGETS ON NINETEEN ADDRESSES. Re-count if the
 # broker runs more than one pod: each extra pod adds one address and 3s.
+#
+# THREE TARGETS ADDED 2026-12-23 (tag P6, yadgarhq/docs plans/the-tag-module.md):
+# `tag` on 50052, `tag-db` on 50051 and `tag-db-mariadb` on 3306, which argocd
+# deploys from parent 0.55.9. Read off that render: both Services are headless
+# with `replicaCount: 2`, so two addresses each, and the MariaDB one. SIXTEEN
+# TARGETS ON TWENTY-FOUR ADDRESSES. `tag-ingress` admits only `app: gateway` on
+# 50052 and `tag-db-ingress` only `app: tag` on 50051 (argocd values), and the
+# MariaDB target is refused by `estate-front-egress` like the other three.
 targets = [
   "iam-db.yadgar.svc.cluster.local:50051",
   "task-db.yadgar.svc.cluster.local:50051",
@@ -151,6 +159,9 @@ targets = [
   "nats.yadgar.svc.cluster.local:4222",
   "nats-headless.yadgar.svc.cluster.local:8222",
   "gateway.yadgar.svc.cluster.local:8080",
+  "tag.yadgar.svc.cluster.local:50052",
+  "tag-db.yadgar.svc.cluster.local:50051",
+  "tag-db-mariadb.yadgar.svc.cluster.local:3306",
 ]
 connect_timeout_ms = 3000
 
@@ -192,7 +203,7 @@ connect_timeout_ms = 3000
 # `-mariadb-internal` Services by name only. Their 3306 is the mariadb-operator's
 # internal Service port and is NOT separately measured; it is excluded below, so
 # a wrong port there changes no dial.
-inventory_measured = "2026-10-17"
+inventory_measured = "2026-12-23"
 inventory = [
   "iam-db.yadgar.svc.cluster.local:50051",
   "task-db.yadgar.svc.cluster.local:50051",
@@ -211,11 +222,19 @@ inventory = [
   "nats-headless.yadgar.svc.cluster.local:4222",
   "nats-headless.yadgar.svc.cluster.local:8222",
   "gateway.yadgar.svc.cluster.local:8080",
+  "tag.yadgar.svc.cluster.local:50052",
+  "tag-db.yadgar.svc.cluster.local:50051",
+  "tag-db-mariadb.yadgar.svc.cluster.local:3306",
+  "tag-db-mariadb-internal.yadgar.svc.cluster.local:3306",
 ]
 
 # THE RENDER THE INVENTORY WAS LAST CHECKED AGAINST: every `/Service//` and
 # `k8s.mariadb.com/MariaDB//` line of argocd's `scripts/gates/yadgar_render.sha256`,
-# copied verbatim (yaadgaar #538). Re-pinned 2026-11-07 for pin 0.51.117 (the
+# copied verbatim (yaadgaar #538). LAST RE-PINNED 2026-12-23 for pin 0.55.9 at
+# argocd main `ce52379` (tag P6): three lines added (`/Service//tag`,
+# `/Service//tag-db`, `k8s.mariadb.com/MariaDB//tag-db-mariadb`), none moved.
+#
+# Re-pinned 2026-11-07 for pin 0.51.117 (the
 # argocd hand-pin head `f167a24`): only `/Service//gateway` moved, by gateway#183's
 # `Prune=false` annotation; its ports did not change. First copied 2026-11-03 at
 # argocd `a734235`, pin 0.50.0, and re-derived that day by `helm template` of that pin with argocd's
@@ -242,6 +261,9 @@ rendered = [
   "5771d514dca8963cbd78d7686b74f5f211643d165414968f05090ca174d3a8c0  k8s.mariadb.com/MariaDB//iam-db-mariadb",
   "b217dc00fcd1433cae1dba002cd3c86185eb0e8eac3e73f438b3f2a8f42663dd  k8s.mariadb.com/MariaDB//project-db-mariadb",
   "862242fa0a97edf947e0891c6488cd6a95428876755516c05bbb6a215904d07d  k8s.mariadb.com/MariaDB//task-db-mariadb",
+  "3652b0ecb77a507eb9c26a368fdabe77ec7528eed9d0406b6fef93ed0e7a776e  /Service//tag",
+  "5f61bd6ea261a68e1db931ed7ab0f621184cc9ee82ec9ac3729a1423ffea027d  /Service//tag-db",
+  "7a40d6228c45e952308b28a85280119fbc3b506eb6081fa4df1dd91f46200f40  k8s.mariadb.com/MariaDB//tag-db-mariadb",
   "a904e7939bb198a2bb305d3ab7a7655d9501ab3cadddd686108e1ed9ad663a4f  /Service//valkey",
 ]
 
@@ -258,6 +280,7 @@ excluded = [
   { target = "iam-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `iam-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "task-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `task-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "project-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `project-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
+  { target = "tag-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `tag-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "nats-headless.yadgar.svc.cluster.local:4222", reason = "the headless twin of `nats`: the same broker pod on the same 4222, which `nats:4222` already dials" },
 ]
 
@@ -304,7 +327,11 @@ excluded = [
 # one accepting address finishes the row red at about 54s. A run much quicker
 # than 57s means refusals, not drops: a closed port or a missing listener, the
 # vacuous pass this file warns about. Investigate it rather than read it as
-# green. The first run that reaches C-18 after ledger 1243 is the first reading
+# green. AND THE 57.0s IS THE THIRTEEN-TARGET LIST'S: with sixteen targets on
+# twenty-four addresses (tag P6, 2026-12-23) an all-dropped run takes about
+# 72.0s and one accepting address finishes red at about 69s, so a run much
+# quicker than 72s now means refusals. The first run that reaches C-18 after
+# ledger 1243 is the first reading
 # of the six added targets. If one of them ACCEPTS, that is a real finding: fix
 # the owning NetworkPolicy, never delete the target. Not every run reaches it: a run whose `verdict`
 # job decides `run=false` stops before C-18. (Before ledger 675 stage 7 retired
