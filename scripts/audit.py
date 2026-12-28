@@ -42,6 +42,15 @@ recorded estates and never on the network:
       NAME through the read-only App `yadgarhq-audit`; the API returns no
       values. Every failure to read is a finding, never a skip.
 
+  P4  GITLEAKS VERSION PARITY (yaadgaar 1139; ADR-1672). The gitleaks version
+      `yadgarhq/actions` installs in CI (`GITLEAKS_VERSION` in
+      `.github/workflows/ci-pr.yaml`) must equal the `version` in
+      `yadgarhq/secret-scan` `rules/SOURCE.toml`, the rule file the crate
+      vendors. `gather` records both files as read (None for a 404); `check`
+      judges them. A file that is absent, does not parse, holds no version or
+      holds a value that is not `X.Y.Z` is a finding, never a pass. A snapshot
+      with no `gitleaks` record (one written before P4) is reported as not run.
+
 The class of a repository is derived from GitHub topics, in this order
 (ruling, Max 2026-10-30):
   1. an EXPLICIT `estate-class-<class>` topic, where `<class>` is one of the
@@ -158,6 +167,10 @@ RELEASE_APP_NAMES = ("RELEASE_APP_CLIENT_ID", "RELEASE_APP_PRIVATE_KEY")
 _NAMES = "|".join(RELEASE_APP_NAMES)
 RELEASE_REF = re.compile(r"\bsecrets\s*(?:\.\s*(" + _NAMES + r")\b|\[\s*['\"](" + _NAMES + r")['\"]\s*\])",
                          re.IGNORECASE)
+GITLEAKS_CI_REPO, GITLEAKS_CI_PATH = ACTIONS, ".github/workflows/ci-pr.yaml"
+GITLEAKS_SOURCE_REPO, GITLEAKS_SOURCE_PATH = "secret-scan", "rules/SOURCE.toml"
+GITLEAKS_ENV = "GITLEAKS_VERSION"
+GITLEAKS_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 GH_TIMEOUT = 60
 MAX_PAGES = 10
 # The `report` OUTPUT reaches the `route` job as one environment string, and
@@ -517,6 +530,93 @@ def hook_conformance(snap):
 
 
 # --------------------------------------------------------------------------
+# P4 — gitleaks version parity
+# --------------------------------------------------------------------------
+
+
+def _env_values(node, out):
+    """Every value of `GITLEAKS_VERSION` under an `env:` mapping, at any depth."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "env" and isinstance(value, dict) and GITLEAKS_ENV in value:
+                out.append(value[GITLEAKS_ENV])
+            else:
+                _env_values(value, out)
+    elif isinstance(node, list):
+        for item in node:
+            _env_values(item, out)
+
+
+def ci_gitleaks_version(text):
+    """`(version, None)` or `(None, why)` for `ci-pr.yaml`'s `GITLEAKS_VERSION`."""
+    where = f"`{GITLEAKS_CI_REPO}` `{GITLEAKS_CI_PATH}`"
+    if text is None:
+        return None, f"{where} is absent"
+    try:
+        doc = load_mapping(text)
+    except Unparsable as exc:
+        return None, f"{where} does not parse: {exc}"
+    values = []
+    _env_values(doc, values)
+    if not values:
+        return None, f"{where} sets no `{GITLEAKS_ENV}`"
+    bad = [v for v in values if not (isinstance(v, str) and GITLEAKS_VERSION_RE.fullmatch(v))]
+    if bad:
+        return None, (f"{where} sets `{GITLEAKS_ENV}` to a value that is not a string `X.Y.Z` "
+                      "(an unquoted `8.30` reads as a number)")
+    if len(set(values)) > 1:
+        return None, f"{where} sets `{GITLEAKS_ENV}` to more than one value: {', '.join(sorted(set(values)))}"
+    return values[0], None
+
+
+def source_gitleaks_version(text):
+    """`(version, None)` or `(None, why)` for `rules/SOURCE.toml`'s `version`."""
+    where = f"`{GITLEAKS_SOURCE_REPO}` `{GITLEAKS_SOURCE_PATH}`"
+    if text is None:
+        return None, f"{where} is absent"
+    try:
+        doc = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, ValueError):
+        return None, f"{where} does not parse"
+    version = doc.get("version")
+    if version is None:
+        return None, f"{where} has no `version`"
+    if not (isinstance(version, str) and GITLEAKS_VERSION_RE.fullmatch(version)):
+        return None, f"{where} has a `version` that is not a string `X.Y.Z`"
+    return version, None
+
+
+def gitleaks_parity(snap):
+    """P4 findings. No `gitleaks` record in the snapshot: not judged."""
+    record = snap.get("gitleaks")
+    if record is None:
+        return []
+    ci, ci_why = ci_gitleaks_version(record.get("ci") if isinstance(record, dict) else None)
+    src, src_why = source_gitleaks_version(record.get("source") if isinstance(record, dict) else None)
+    out = [finding("P4", GITLEAKS_CI_REPO, why) for why in (ci_why,) if why]
+    out += [finding("P4", GITLEAKS_SOURCE_REPO, why) for why in (src_why,) if why]
+    if ci is not None and src is not None and ci != src:
+        out.append(finding("P4", GITLEAKS_SOURCE_REPO,
+                           f"CI gitleaks is `{ci}` (`{GITLEAKS_CI_REPO}` `{GITLEAKS_CI_PATH}`) but "
+                           f"`{GITLEAKS_SOURCE_PATH}` vendors `{src}`: the crate's rule set is "
+                           "not the one the estate runs (ADR-1672)"))
+    return out
+
+
+def p4_section(snap):
+    out = ["", "## P4 — gitleaks version parity (CI == the crate's vendored rules)", ""]
+    if snap.get("gitleaks") is None:
+        return out + ["Not run: the snapshot holds no `gitleaks` record."]
+    record = snap["gitleaks"]
+    ci = ci_gitleaks_version(record.get("ci"))[0]
+    src = source_gitleaks_version(record.get("source"))[0]
+    out += ["| source | version |", "| --- | --- |",
+            f"| `{GITLEAKS_CI_REPO}` `{GITLEAKS_CI_PATH}` | {ci or 'unread'} |",
+            f"| `{GITLEAKS_SOURCE_REPO}` `{GITLEAKS_SOURCE_PATH}` | {src or 'unread'} |"]
+    return out
+
+
+# --------------------------------------------------------------------------
 # the report
 # --------------------------------------------------------------------------
 
@@ -588,11 +688,12 @@ def report(snap, p3_doc=None):
     p1, table, latest = pin_parity(snap)
     p2, classes = hook_conformance(snap)
     p3 = [] if p3_doc is None else p3_findings(p3_doc)
-    red = p1 or p2 or p3
+    p4 = gitleaks_parity(snap)
+    red = p1 or p2 or p3 or p4
     swept = sorted(r["name"] for r in snap["repos"] if in_sweep(r, snap["classes"]))
     out = ["# ADR-0561 audit", "",
            f"**{'RED' if red else 'GREEN'}**: {len(p1)} pin finding(s), {len(p2)} hook finding(s), "
-           f"{len(p3)} secret finding(s). "
+           f"{len(p3)} secret finding(s), {len(p4)} gitleaks finding(s). "
            f"Swept {len(swept)} public repositories: {', '.join(swept)}.", "",
            "## P1 — pin parity (latest released tag)", "",
            "| producer | latest | pinned tag | repositories |", "| --- | --- | --- | --- |"]
@@ -615,8 +716,8 @@ def report(snap, p3_doc=None):
     if exempted:
         out += ["", "Exempted by `classes.json` `hook_exempt` (not judged missing, still counted in the class):"]
         out += [f"- `{n}` `{h}`: {why}" for n, h, why in exempted]
-    out += p3_section(p3_doc) + ["", "## Findings", ""]
-    out += [f"- {f['predicate']} `{f['repo']}`: {f['what']}" for f in p1 + p2 + p3] or ["- none"]
+    out += p3_section(p3_doc) + p4_section(snap) + ["", "## Findings", ""]
+    out += [f"- {f['predicate']} `{f['repo']}`: {f['what']}" for f in p1 + p2 + p3 + p4] or ["- none"]
     return "\n".join(out) + "\n", 1 if red else 0
 
 
@@ -697,6 +798,12 @@ def gather(owner, get=gh_get):
         snap["tags"][producer] = None if tags is None else [t["name"] for t in tags]
     snap["repos"].sort(key=lambda r: r["name"])
     return snap
+
+
+def gather_gitleaks(owner, get=gh_get):
+    """P4's record: the two files as read, None for a 404. Anything else raises."""
+    return {"ci": get(f"repos/{owner}/{GITLEAKS_CI_REPO}/contents/{GITLEAKS_CI_PATH}", raw=True),
+            "source": get(f"repos/{owner}/{GITLEAKS_SOURCE_REPO}/contents/{GITLEAKS_SOURCE_PATH}", raw=True)}
 
 
 def swept_listing(owner, get):
@@ -842,7 +949,9 @@ def main(argv):
         return 0
     if args.cmd == "gather":
         with open(args.out, "w", encoding="utf-8") as fh:
-            json.dump(gather(args.owner), fh, indent=1, sort_keys=True)
+            snap = gather(args.owner)
+            snap["gitleaks"] = gather_gitleaks(args.owner)
+            json.dump(snap, fh, indent=1, sort_keys=True)
             fh.write("\n")
         return 0
     with open(args.snapshot, encoding="utf-8") as fh:
