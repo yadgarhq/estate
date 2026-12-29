@@ -43,8 +43,9 @@ recorded estates and never on the network:
       values. Every failure to read is a finding, never a skip.
 
   P4  GITLEAKS VERSION PARITY (yaadgaar 1139; ADR-1672). The gitleaks version
-      `yadgarhq/actions` installs in CI (`GITLEAKS_VERSION` in
-      `.github/workflows/ci-pr.yaml`) must equal the `version` in
+      `yadgarhq/actions` installs in CI (`tools.gitleaks.version`
+      in `versions.yaml`, the file every workflow's `GITLEAKS_VERSION` step output
+      is read from; `accept` is never compared) must equal the `version` in
       `yadgarhq/secret-scan` `rules/SOURCE.toml`, the rule file the crate
       vendors. `gather` records both files as read (None for a 404); `check`
       judges them. A file that is absent, does not parse, holds no version or
@@ -167,9 +168,8 @@ RELEASE_APP_NAMES = ("RELEASE_APP_CLIENT_ID", "RELEASE_APP_PRIVATE_KEY")
 _NAMES = "|".join(RELEASE_APP_NAMES)
 RELEASE_REF = re.compile(r"\bsecrets\s*(?:\.\s*(" + _NAMES + r")\b|\[\s*['\"](" + _NAMES + r")['\"]\s*\])",
                          re.IGNORECASE)
-GITLEAKS_CI_REPO, GITLEAKS_CI_PATH = ACTIONS, ".github/workflows/ci-pr.yaml"
+GITLEAKS_CI_REPO, GITLEAKS_CI_PATH = ACTIONS, "versions.yaml"
 GITLEAKS_SOURCE_REPO, GITLEAKS_SOURCE_PATH = "secret-scan", "rules/SOURCE.toml"
-GITLEAKS_ENV = "GITLEAKS_VERSION"
 GITLEAKS_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 GH_TIMEOUT = 60
 MAX_PAGES = 10
@@ -534,21 +534,13 @@ def hook_conformance(snap):
 # --------------------------------------------------------------------------
 
 
-def _env_values(node, out):
-    """Every value of `GITLEAKS_VERSION` under an `env:` mapping, at any depth."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key == "env" and isinstance(value, dict) and GITLEAKS_ENV in value:
-                out.append(value[GITLEAKS_ENV])
-            else:
-                _env_values(value, out)
-    elif isinstance(node, list):
-        for item in node:
-            _env_values(item, out)
-
-
 def ci_gitleaks_version(text):
-    """`(version, None)` or `(None, why)` for `ci-pr.yaml`'s `GITLEAKS_VERSION`."""
+    """`(version, None)` or `(None, why)` for `versions.yaml`'s `tools.gitleaks.version`.
+
+    `version` only: `accept` lists versions a consumer may still pin during a
+    move, and is never the CI version. `ci-pr.yaml` itself reads the version
+    from this file through a step output, so the file is the source.
+    """
     where = f"`{GITLEAKS_CI_REPO}` `{GITLEAKS_CI_PATH}`"
     if text is None:
         return None, f"{where} is absent"
@@ -556,17 +548,15 @@ def ci_gitleaks_version(text):
         doc = load_mapping(text)
     except Unparsable as exc:
         return None, f"{where} does not parse: {exc}"
-    values = []
-    _env_values(doc, values)
-    if not values:
-        return None, f"{where} sets no `{GITLEAKS_ENV}`"
-    bad = [v for v in values if not (isinstance(v, str) and GITLEAKS_VERSION_RE.fullmatch(v))]
-    if bad:
-        return None, (f"{where} sets `{GITLEAKS_ENV}` to a value that is not a string `X.Y.Z` "
+    tools = doc.get("tools")
+    tool = tools.get("gitleaks") if isinstance(tools, dict) else None
+    if not isinstance(tool, dict) or "version" not in tool:
+        return None, f"{where} has no `tools.gitleaks.version`"
+    version = tool["version"]
+    if not (isinstance(version, str) and GITLEAKS_VERSION_RE.fullmatch(version)):
+        return None, (f"{where} has a `tools.gitleaks.version` that is not a string `X.Y.Z` "
                       "(an unquoted `8.30` reads as a number)")
-    if len(set(values)) > 1:
-        return None, f"{where} sets `{GITLEAKS_ENV}` to more than one value: {', '.join(sorted(set(values)))}"
-    return values[0], None
+    return version, None
 
 
 def source_gitleaks_version(text):
@@ -591,7 +581,7 @@ def gitleaks_parity(snap):
     record = snap.get("gitleaks")
     if record is None:
         return []
-    ci, ci_why = ci_gitleaks_version(record.get("ci") if isinstance(record, dict) else None)
+    ci, ci_why = ci_gitleaks_version(record.get("versions") if isinstance(record, dict) else None)
     src, src_why = source_gitleaks_version(record.get("source") if isinstance(record, dict) else None)
     out = [finding("P4", GITLEAKS_CI_REPO, why) for why in (ci_why,) if why]
     out += [finding("P4", GITLEAKS_SOURCE_REPO, why) for why in (src_why,) if why]
@@ -608,7 +598,7 @@ def p4_section(snap):
     if snap.get("gitleaks") is None:
         return out + ["Not run: the snapshot holds no `gitleaks` record."]
     record = snap["gitleaks"]
-    ci = ci_gitleaks_version(record.get("ci"))[0]
+    ci = ci_gitleaks_version(record.get("versions"))[0]
     src = source_gitleaks_version(record.get("source"))[0]
     out += ["| source | version |", "| --- | --- |",
             f"| `{GITLEAKS_CI_REPO}` `{GITLEAKS_CI_PATH}` | {ci or 'unread'} |",
@@ -802,7 +792,7 @@ def gather(owner, get=gh_get):
 
 def gather_gitleaks(owner, get=gh_get):
     """P4's record: the two files as read, None for a 404. Anything else raises."""
-    return {"ci": get(f"repos/{owner}/{GITLEAKS_CI_REPO}/contents/{GITLEAKS_CI_PATH}", raw=True),
+    return {"versions": get(f"repos/{owner}/{GITLEAKS_CI_REPO}/contents/{GITLEAKS_CI_PATH}", raw=True),
             "source": get(f"repos/{owner}/{GITLEAKS_SOURCE_REPO}/contents/{GITLEAKS_SOURCE_PATH}", raw=True)}
 
 
