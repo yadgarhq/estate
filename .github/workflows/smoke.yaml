@@ -221,11 +221,39 @@ jobs:
       # shared CI, which has no route to this cluster and no credential, does not
       # fail on the environment. `cargo test` still prints them as ignored there,
       # so the subset is visible rather than invisible.
+      #
+      # C-10 IS SKIPPED WHILE THE INVENTORY DRIFTS, AND ONLY C-10 (yaadgaar #559
+      # item 4, Max 2026-11-07). Drift writes no certificate, so every 15-minute
+      # poll re-runs these rows, and C-10 creates a task in the shared
+      # `estate/smoke` project each time: about 96 a day until the re-pin. Only
+      # that side effect stops. The other rows run, the step's exit status is
+      # cargo's, and the run is red on C-18 as before. The skip is stated in the
+      # run summary, with its reason, so a reader does not take a missing C-10
+      # for a passing one. Anything but `ok` counts as drift, as the C-18 step's
+      # own gate does. `--skip c10_` is a substring filter; a test in
+      # `test_smoke_workflow.py` pins it to the one C-10 row.
       - name: the front-door contracts
         env:
           ESTATE_PASSWORD: ${{ secrets.ESTATE_PASSWORD }}
           ESTATE_PASSWORD_2: ${{ secrets.ESTATE_PASSWORD_2 }}
-        run: cargo test --locked --test smoke -- --ignored --nocapture
+          INVENTORY: ${{ needs.verdict.outputs.inventory }}
+        run: |
+          set -euo pipefail
+          skip=()
+          if [ "$INVENTORY" != ok ]; then
+            skip=(--skip c10_)
+            echo "::notice title=C-10 skipped::C-10 is skipped while the C-18 inventory drifts, so the poll creates no task."
+            {
+              echo "### C-10 skipped on inventory drift"
+              echo ""
+              echo "C-10 did NOT run in this step. The C-18 inventory is '${INVENTORY:-missing}', not"
+              echo "'ok', so reference.toml is not what argocd main renders. Each 15-minute poll"
+              echo "re-runs the rows while it drifts, and C-10 would create a task every time"
+              echo "(about 96 a day). The other rows ran. This says nothing about the spine."
+              echo "Re-measure and re-pin reference.toml."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cargo test --locked --test smoke -- --ignored --nocapture "${skip[@]}"
 
       # C-18 REPORTS AS ITS OWN NAMED CHECK, and this step is that separation. It
       # is kept so that a reader of a run sees the confinement verdict without
