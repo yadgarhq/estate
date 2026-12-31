@@ -125,14 +125,48 @@ class Decision:
 # ── the render key ──────────────────────────────────────────────────────────
 
 
-def _refuse_unencodable(node, where: str) -> None:
+# A YAML alias is not copied at load, so `a1: [*a0, *a0]` doubled level after
+# level is a few hundred bytes that a tree walk visits 2**N times (yaadgaar
+# #599). MEASURED 2026-12-31 on argocd `applications/yadgar.yaml` at main: the
+# largest walk is 711 nodes, 9 levels deep. The budget is 14x that and the
+# depth cap 7x. Both are refusals when exceeded, never a pass.
+MAX_NODES = 10_000
+MAX_DEPTH = 64
+
+
+class _Budget:
+    """Visits and depth left for ONE walk. `visit` raises Red when either runs out."""
+
+    def __init__(self, field: str):
+        self.field, self.nodes = field, 0
+
+    def visit(self, depth: int) -> None:
+        self.nodes += 1
+        if self.nodes > MAX_NODES:
+            raise Red(
+                f"{self.field} expands past {MAX_NODES} nodes: a YAML alias fan-out "
+                "or an oversized value in argocd; refused"
+            )
+        if depth > MAX_DEPTH:
+            raise Red(
+                f"{self.field} nests without end (RecursionError): deeper than "
+                f"{MAX_DEPTH} levels, a self-referencing YAML alias or runaway nesting "
+                "in argocd; refused"
+            )
+
+
+def _refuse_unencodable(node, where: str, budget: "_Budget | None" = None, depth: int = 1) -> None:
     """Refuse what YAML 1.1 can produce and canonical JSON cannot carry.
 
     PyYAML reads `on:`/`yes:` keys as booleans and `1:` as an int; mixed key
     types make `sort_keys` raise, and a lone bool key would encode as "true".
     An unquoted date is a `datetime.date`, which json cannot serialise. Each
     is a red naming the field, never a traceback and never a silent coercion.
+    Every visit counts against `budget`, so an alias fan-out is a red too.
     """
+    if budget is None:
+        budget = _Budget("spec.source")
+    budget.visit(depth)
     if isinstance(node, dict):
         for key, value in node.items():
             if not isinstance(key, str):
@@ -140,10 +174,10 @@ def _refuse_unencodable(node, where: str) -> None:
                     f"spec.source{where} has a key {key!r} that YAML read as "
                     f"{type(key).__name__}, not a string; quote it in argocd"
                 )
-            _refuse_unencodable(value, f"{where}.{key}")
+            _refuse_unencodable(value, f"{where}.{key}", budget, depth + 1)
     elif isinstance(node, list):
         for i, value in enumerate(node):
-            _refuse_unencodable(value, f"{where}[{i}]")
+            _refuse_unencodable(value, f"{where}[{i}]", budget, depth + 1)
     elif not (node is None or isinstance(node, (str, int, float, bool))):
         raise Red(
             f"spec.source{where} is a {type(node).__name__} ({node!r}), which "
@@ -172,9 +206,21 @@ def canonical(source) -> bytes:
     ).encode("ascii")
 
 
+def _load(data, where: str):
+    """`yaml.safe_load`, with runaway nesting a named refusal.
+
+    PyYAML itself raises RecursionError on about 3000 levels of plain nesting
+    (yaadgaar #599). A YAMLError is left to each caller, which words it.
+    """
+    try:
+        return yaml.safe_load(data)
+    except RecursionError:
+        raise _endless(where) from None
+
+
 def spec_source(app_bytes: bytes) -> dict:
     try:
-        doc = yaml.safe_load(app_bytes)
+        doc = _load(app_bytes, APP_PATH)
     except yaml.YAMLError as err:
         raise Red(f"{APP_PATH} does not parse: {err}") from None
     source = (doc or {}).get("spec", {}).get("source") if isinstance(doc, dict) else None
@@ -249,24 +295,31 @@ def _digest_lines(lines, where: str) -> dict[str, str]:
 
 
 def _destination_namespace(app_bytes: bytes) -> str:
-    doc = yaml.safe_load(app_bytes)
+    doc = _load(app_bytes, APP_PATH)
     ns = (((doc or {}).get("spec") or {}).get("destination") or {}).get("namespace") if isinstance(doc, dict) else None
     if not isinstance(ns, str) or not ns:
         raise Red(f"{APP_PATH} has no spec.destination.namespace, so its Services have no host name")
     return ns
 
 
-def _keys_under(node, wanted):
-    """Every key in `wanted` found anywhere in a parsed YAML tree, sorted."""
+def _keys_under(node, wanted, budget: "_Budget | None" = None, depth: int = 1):
+    """Every key in `wanted` found anywhere in a parsed YAML tree, sorted.
+
+    Every visit counts against `budget` (a Red when exceeded), so an alias
+    fan-out under `database` ends in a refusal and not a hang.
+    """
+    if budget is None:
+        budget = _Budget("spec.source.helm")
+    budget.visit(depth)
     found = set()
     if isinstance(node, dict):
         for key, value in node.items():
             if key in wanted:
                 found.add(key)
-            found |= _keys_under(value, wanted)
+            found |= _keys_under(value, wanted, budget, depth + 1)
     elif isinstance(node, list):
         for value in node:
-            found |= _keys_under(value, wanted)
+            found |= _keys_under(value, wanted, budget, depth + 1)
     return found
 
 
@@ -289,14 +342,14 @@ def mariadb_extra_services(app_bytes: bytes) -> list[str]:
     text = helm.get("values")
     if text is not None:
         try:
-            trees.append(("values", yaml.safe_load(text) if isinstance(text, str) else text))
+            trees.append(("values", _load(text, "spec.source.helm.values") if isinstance(text, str) else text))
         except yaml.YAMLError:
             problems.append("spec.source.helm.values does not parse, so the MariaDB spec cannot be read")
     for where, tree in trees:
         for module, body in (tree or {}).items() if isinstance(tree, dict) else ():
             db = body.get("database") if isinstance(body, dict) else None
             try:
-                keys = _keys_under(db, OPERATOR_EXTRA_KEYS)
+                keys = _keys_under(db, OPERATOR_EXTRA_KEYS, _Budget(f"spec.source.helm.{where}"))
             except RecursionError:
                 # A refusal, not a returned problem: drift still runs the rows
                 # (ruling (b)), and nothing else would stop a loop in `values`.
