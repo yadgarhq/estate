@@ -6,7 +6,7 @@ name: smoke
 # names a roll any more. `run-name` is a title, not a shell.
 run-name: smoke — settled-state verdict (${{ github.event_name }})
 
-# THE VERDICT ON EVERY SETTLED RENDER. Ten rows, under a minute, run on the
+# THE VERDICT ON EVERY SETTLED RENDER. Ten rows, about 2.5 minutes (C-18 is most of it), run on the
 # `estate-front` runner inside the cluster so that the traffic reaches the edge
 # the way a real client's does.
 #
@@ -222,6 +222,9 @@ jobs:
       # fail on the environment. `cargo test` still prints them as ignored there,
       # so the subset is visible rather than invisible.
       #
+      # C-10 runs whenever the inventory is clean, and is skipped only on drift
+      # (yaadgaar #559 item 4).
+      #
       # C-10 IS SKIPPED WHILE THE INVENTORY DRIFTS, AND ONLY C-10 (yaadgaar #559
       # item 4, Max 2026-11-07). Drift writes no certificate, so every 15-minute
       # poll re-runs these rows, and C-10 creates a task in the shared
@@ -273,8 +276,10 @@ jobs:
       # three targets: seven on ten addresses, so all-dropped was about 30.0s.
       # Ledger 1243 added six more: thirteen on nineteen addresses, so all-dropped
       # was about 57.0s. Tag P6 (2026-12-23, estate#117) added three more: sixteen
-      # targets on twenty-four addresses, so all-dropped is now about 72.0s (24
-      # addresses times `connect_timeout_ms` 3000, dialled one after another).
+      # targets on twenty-four addresses, so all-dropped was about 72.0s. Yaadgaar
+      # #1474 and #1475 (2026-12-31) took it to thirty-one targets on forty-eight
+      # addresses, so all-dropped is now about 144s (48 addresses times
+      # `connect_timeout_ms` 3000, dialled one after another).
       #
       # `continue-on-error` IS GONE (ADR-0687). This step used to carry it, with the
       # note "removing it is deliberately NOT part of the prose correction … the
@@ -283,8 +288,9 @@ jobs:
       # workflow reports nothing. C-18 is an ORDINARY HARD CHECK — a red here fails
       # this run, which is the point. The runtime is what makes that safe to gate on:
       # had any target accepted, the connect would return at once, the row would fail,
-      # and the step would finish early — about 69s rather than 72.0s for the
-      # sixteen-target list (one timeout less; about 54s rather than 57.0s for the
+      # and the step would finish early — about 141s rather than 144s for the
+      # thirty-one-target list (one timeout less; about 69s rather than 72.0s for
+      # the sixteen-target list; about 54s rather than 57.0s for the
       # thirteen-target list, about 27s rather than 30.0s for the seven-target
       # list, about fifteen rather than 18.02s for the old four).
       #
@@ -344,8 +350,8 @@ jobs:
               exit 0
             fi
             echo "This row has only ever been observed green: nineteen runs at 18.02s, six"
-            echo "3000ms drops on the old four targets. Sixteen targets on twenty-four addresses"
-            echo "is about 72.0s. It is an ordinary hard check: a red here fails this"
+            echo "3000ms drops on the old four targets. Thirty-one targets on forty-eight addresses"
+            echo "is about 144s. It is an ordinary hard check: a red here fails this"
             echo "run and is a real regression, not the old \`kindnet enforces nothing\`"
             echo "expectation, which was false. There is no deadline behind it and nothing to"
             echo "wait for. See UNOBSERVED.md and reference.toml."
