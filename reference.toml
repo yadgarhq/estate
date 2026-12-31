@@ -145,6 +145,33 @@ refusal_status = 401
 # TARGETS ON TWENTY-FOUR ADDRESSES. `tag-ingress` admits only `app: gateway` on
 # 50052 and `tag-db-ingress` only `app: tag` on 50051 (argocd values), and the
 # MariaDB target is refused by `estate-front-egress` like the other three.
+#
+# TWELVE TARGETS ADDED 2026-12-31 (yaadgaar #1474), for argocd pin 0.86.82
+# (platform 0.4.1, argocd#395 694fd31). Read off a `helm template` of that pin with
+# argocd's values (192 objects, equal to argocd's committed table) and off the
+# live `yadgar` namespace (`kubectl get svc`, `get endpointslices`): `agent-prompt`,
+# `audit`, `block` and `memory` serve 50052; `agent-prompt-db`, `audit-db`,
+# `block-db` and `heat-db` serve 50051; the four MariaDB Services serve 3306.
+# All eight gRPC Services are headless with two endpoints each, the MariaDB ones
+# one each, so TWENTY addresses. TWENTY-EIGHT TARGETS ON FORTY-FOUR ADDRESSES.
+# `heat` has no Service of its own, so it has no target. Each new target is
+# refused by `estate-front-egress` like the others, and its own ingress policy
+# (argocd values) names the real callers: `agent-prompt-ingress`, `audit-ingress`
+# and `block-ingress` admit only `app: gateway` on 50052; `memory-ingress` admits
+# `app: gateway` and `app: heat`; `agent-prompt-db-ingress`, `audit-db-ingress`,
+# `block-db-ingress` and `heat-db-ingress` admit only their own tier (`agent-prompt`,
+# `audit`, `block`, `heat`) on 50051. No policy selects the four MariaDB pods.
+#
+# `memory-db` IS NOT A TARGET AND IS NOT IN THE INVENTORY: THE RENDER HAS IT AND
+# THIS FILE REFUSES IT (yaadgaar #1474, ADR-1898). It is a `-db` tier backed by
+# CloudNativePG, not MariaDB. It has no `memory-db-mariadb` face, so
+# `every_confined_database_tier_is_named_with_its_mariadb` (crates/harness)
+# would go red on it, and no existing exclusion class fits it. Its operator
+# Services `memory-db-pg-r`, `-ro` and `-rw` (5432, measured live 2026-12-31;
+# `-ro` has no endpoint at one instance) come from a `postgresql.cnpg.io/Cluster`,
+# which `scripts/verdict.py` does not model. Neither guard is widened to make
+# them pass. C-18 therefore stays red on `/Service//memory-db` until a task
+# models the PostgreSQL class in both places, and `smoke.yaml` keeps skipping C-10.
 targets = [
   "iam-db.yadgar.svc.cluster.local:50051",
   "task-db.yadgar.svc.cluster.local:50051",
@@ -162,6 +189,18 @@ targets = [
   "tag.yadgar.svc.cluster.local:50052",
   "tag-db.yadgar.svc.cluster.local:50051",
   "tag-db-mariadb.yadgar.svc.cluster.local:3306",
+  "agent-prompt-db.yadgar.svc.cluster.local:50051",
+  "agent-prompt-db-mariadb.yadgar.svc.cluster.local:3306",
+  "audit-db.yadgar.svc.cluster.local:50051",
+  "audit-db-mariadb.yadgar.svc.cluster.local:3306",
+  "block-db.yadgar.svc.cluster.local:50051",
+  "block-db-mariadb.yadgar.svc.cluster.local:3306",
+  "heat-db.yadgar.svc.cluster.local:50051",
+  "heat-db-mariadb.yadgar.svc.cluster.local:3306",
+  "agent-prompt.yadgar.svc.cluster.local:50052",
+  "audit.yadgar.svc.cluster.local:50052",
+  "block.yadgar.svc.cluster.local:50052",
+  "memory.yadgar.svc.cluster.local:50052",
 ]
 connect_timeout_ms = 3000
 
@@ -203,7 +242,12 @@ connect_timeout_ms = 3000
 # `-mariadb-internal` Services by name only. Their 3306 is the mariadb-operator's
 # internal Service port and is NOT separately measured; it is excluded below, so
 # a wrong port there changes no dial.
-inventory_measured = "2026-12-23"
+#
+# 2026-12-31 (yaadgaar #1474): the eight Services and four MariaDB CRs of pin
+# 0.86.82 that this list lacked are added, ports read from the render and from
+# `kubectl get svc`. `memory-db` and its three PostgreSQL Services are left out on
+# purpose; see the note above `targets`.
+inventory_measured = "2026-12-31"
 inventory = [
   "iam-db.yadgar.svc.cluster.local:50051",
   "task-db.yadgar.svc.cluster.local:50051",
@@ -226,11 +270,36 @@ inventory = [
   "tag-db.yadgar.svc.cluster.local:50051",
   "tag-db-mariadb.yadgar.svc.cluster.local:3306",
   "tag-db-mariadb-internal.yadgar.svc.cluster.local:3306",
+  "agent-prompt-db.yadgar.svc.cluster.local:50051",
+  "agent-prompt-db-mariadb.yadgar.svc.cluster.local:3306",
+  "audit-db.yadgar.svc.cluster.local:50051",
+  "audit-db-mariadb.yadgar.svc.cluster.local:3306",
+  "block-db.yadgar.svc.cluster.local:50051",
+  "block-db-mariadb.yadgar.svc.cluster.local:3306",
+  "heat-db.yadgar.svc.cluster.local:50051",
+  "heat-db-mariadb.yadgar.svc.cluster.local:3306",
+  "agent-prompt.yadgar.svc.cluster.local:50052",
+  "audit.yadgar.svc.cluster.local:50052",
+  "block.yadgar.svc.cluster.local:50052",
+  "memory.yadgar.svc.cluster.local:50052",
+  "agent-prompt-db-mariadb-internal.yadgar.svc.cluster.local:3306",
+  "audit-db-mariadb-internal.yadgar.svc.cluster.local:3306",
+  "block-db-mariadb-internal.yadgar.svc.cluster.local:3306",
+  "heat-db-mariadb-internal.yadgar.svc.cluster.local:3306",
 ]
 
 # THE RENDER THE INVENTORY WAS LAST CHECKED AGAINST: every `/Service//` and
 # `k8s.mariadb.com/MariaDB//` line of argocd's `scripts/gates/yadgar_render.sha256`,
-# copied verbatim (yaadgaar #538). LAST RE-PINNED 2026-12-23 for pin 0.55.9 at
+# copied verbatim (yaadgaar #538). LAST RE-PINNED 2026-12-31 for pin 0.86.82 at
+# argocd main `694fd31` (argocd#395): twelve lines added (`/Service//agent-prompt`,
+# `agent-prompt-db`, `audit`, `audit-db`, `block`, `block-db`, `heat-db`, `memory`
+# and the MariaDB CRs `agent-prompt-db-mariadb`, `audit-db-mariadb`,
+# `block-db-mariadb`, `heat-db-mariadb`), none of the sixteen older lines moved
+# (`/Service//nats-headless` is still `36a93ec8`). The one `/Service/` line of that
+# table NOT copied is `/Service//memory-db`, refused (see above `targets`). Re-derived
+# by `helm template` of the pin with argocd's values: all 192 digests equal the table.
+#
+# Previously re-pinned 2026-12-23 for pin 0.55.9 at
 # argocd main `ce52379` (tag P6): three lines added (`/Service//tag`,
 # `/Service//tag-db`, `k8s.mariadb.com/MariaDB//tag-db-mariadb`), none moved.
 #
@@ -264,6 +333,18 @@ rendered = [
   "3652b0ecb77a507eb9c26a368fdabe77ec7528eed9d0406b6fef93ed0e7a776e  /Service//tag",
   "5f61bd6ea261a68e1db931ed7ab0f621184cc9ee82ec9ac3729a1423ffea027d  /Service//tag-db",
   "7a40d6228c45e952308b28a85280119fbc3b506eb6081fa4df1dd91f46200f40  k8s.mariadb.com/MariaDB//tag-db-mariadb",
+  "070aca1760f41bb882702922d9452757a3080bd3eac978d1dbe66eca691891c8  k8s.mariadb.com/MariaDB//block-db-mariadb",
+  "0d3036a25173c16734775de58bc03ea32e2bcd6bc3a171182ad07b21b27aea0b  /Service//block-db",
+  "18ff2fe0376a7175da0dfe906dacf1597c423bbf5ba99649635ec63caeeff8ab  /Service//agent-prompt-db",
+  "191dd4bc1f2b440db9ed8b2aedb8e6cb08fc13efdbe8d7c8b3de34fb3ff0b0f8  /Service//audit",
+  "24fedd56dd282e95291055ded9b683f1684d81e9ff3438c665768bcde2430c02  k8s.mariadb.com/MariaDB//audit-db-mariadb",
+  "346393b888bcf9cd061c27af179eac3540b80eaa2332580bea34c61bced1492e  /Service//block",
+  "4969a22e67c0420ef24448206ba84eb1ea02f57be293c018ab862fb001e9a3b0  k8s.mariadb.com/MariaDB//heat-db-mariadb",
+  "6a7515299a0c6ce566fd88e635ecda20015c2a61a37ff63dafd69972c0837035  /Service//heat-db",
+  "96937e8916c50be9068ebfc50fcde4a3d58fb88cdfa7939cad5a9925bb965e04  /Service//memory",
+  "a416e832c0eca636bec0baf5834acf65d6ddd5baf209019f344717562af0dc0f  /Service//audit-db",
+  "ac4568cdaa216acaa7503389260ed6b98ff5b409b770625b9ae2512a308d55e0  k8s.mariadb.com/MariaDB//agent-prompt-db-mariadb",
+  "fa6e18c98739f907b4b70aab5a19538f1a9381fe0401a9a5afd5d0e740f04cb0  /Service//agent-prompt",
   "a904e7939bb198a2bb305d3ab7a7655d9501ab3cadddd686108e1ed9ad663a4f  /Service//valkey",
 ]
 
@@ -272,15 +353,29 @@ rendered = [
 # NetworkPolicy rules decide both. A different port on the same pods is NOT a
 # duplicate, because an ingress policy is written per port. That is why
 # `nats-headless:8222` is a target: `nats-ingress` (platform chart) admits 4222
-# only from `app: iam` and `app: gateway`, but admits 8222, the unauthenticated
-# monitor, from the whole `yadgar` namespace. RE-CHECK this target and the word
-# "unauthenticated" when yaadgaar #169 residual 3 moves the NATS monitor to
-# TLS: the port or its listener can change.
+# only from `app: iam`, `app: gateway` and `app: audit`, but admits 8222, the NATS
+# monitor, from the whole `yadgar` namespace.
+#
+# THE MONITOR IS HTTPS NOW, AND "UNAUTHENTICATED" IS RE-WORDED, NOT DROPPED
+# (yaadgaar #548, folded into #1474; read 2026-12-31). platform#76 moved it to TLS:
+# with `nats.tls.enabled` on, which argocd sets, the live `nats-config` has
+# `https_port: 8222` and no `http_port`, and the `nats` pod's startup and readiness
+# probes use `scheme: HTTPS` on the `monitor` port. The port is unchanged, 4222 and
+# 8222 on `nats-headless` (render digest `36a93ec8`), so the target stays. The monitor
+# is still not authenticated in the sense that matters here: it is outside the
+# `authorization` users, and the probes pass without presenting a client
+# certificate (inferred from the pod being Ready; no one dialled it). So the
+# namespace-wide admission is a TLS-only read of broker state, not a closed port.
+# RE-CHECK this target if `nats.tls.enabled` goes off or the monitor port moves.
 excluded = [
   { target = "iam-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `iam-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "task-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `task-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "project-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `project-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "tag-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `tag-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
+  { target = "agent-prompt-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `agent-prompt-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
+  { target = "audit-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `audit-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
+  { target = "block-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `block-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
+  { target = "heat-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `heat-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "nats-headless.yadgar.svc.cluster.local:4222", reason = "the headless twin of `nats`: the same broker pod on the same 4222, which `nats:4222` already dials" },
 ]
 
@@ -329,8 +424,11 @@ excluded = [
 # vacuous pass this file warns about. Investigate it rather than read it as
 # green. AND THE 57.0s IS THE THIRTEEN-TARGET LIST'S: with sixteen targets on
 # twenty-four addresses (tag P6, 2026-12-23) an all-dropped run takes about
-# 72.0s and one accepting address finishes red at about 69s, so a run much
-# quicker than 72s now means refusals. The first run that reaches C-18 after
+# 72.0s and one accepting address finishes red at about 69s. AND THE 72.0s IS THE
+# SIXTEEN-TARGET LIST'S: with twenty-eight targets on forty-four addresses
+# (yaadgaar #1474, 2026-12-31) an all-dropped run takes about 132.0s and one
+# accepting address finishes red at about 129s, so a run much quicker than 132s now
+# means refusals. The first run that reaches C-18 after
 # ledger 1243 is the first reading
 # of the six added targets. If one of them ACCEPTS, that is a real finding: fix
 # the owning NetworkPolicy, never delete the target. Not every run reaches it: a run whose `verdict`

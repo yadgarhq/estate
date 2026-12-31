@@ -41,6 +41,10 @@
 //! is the closed set of `yadgar` Services the targets are checked against.
 //! Tag P6 (2026-12-23) added `tag`, `tag-db` and `tag-db-mariadb`: sixteen
 //! targets on twenty-four addresses, about 72.0s all-dropped, red at about 69s.
+//! Yaadgaar #1474 (2026-12-31, argocd pin 0.86.82) added twelve more
+//! (`agent-prompt`, `audit`, `block`, `memory`, their `-db` tiers and the four
+//! MariaDB Services): twenty-eight targets on forty-four addresses, about 132.0s
+//! all-dropped, red at about 129s.
 //!
 //! **THE DEADLINE MACHINERY IS GONE, AND IT WAS REMOVED RATHER THAN RE-DATED
 //! (ADR-0687).** This file carried a paragraph reading "**THE RED CARRIES A
@@ -154,7 +158,9 @@ fn c18_failure_message(reachable: &[String]) -> String {
          v20260528-9350166c runs a kube-network-policies controller, ledger 614 is WITHDRAWN, \
          and this row was observed green nineteen times at exactly 18.02s, six 3000ms drops \
          against the four targets it then held (ledger 751 added three more, about 30.0s; \
-         ledger 1243 six more, thirteen targets on nineteen addresses, about 57.0s). So \
+         ledger 1243 six more, thirteen targets on nineteen addresses, about 57.0s; \
+         tag P6 three more, about 72.0s; yaadgaar #1474 twelve more, twenty-eight \
+         targets on forty-four addresses, about 132.0s). So \
          there is no deadline to escalate and nothing to wait for, and a \
          connection that SUCCEEDS is a real regression: read estate-front-egress in \
          yadgarhq/deploy and the target's own ingress policy in yadgar before believing this \
