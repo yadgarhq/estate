@@ -274,9 +274,77 @@ def test_a_c18_red_on_drift_keeps_its_own_drift_text(tmp_path):
     assert "RED ON INVENTORY DRIFT" in text
 
 
-def test_drift_does_not_stop_the_front_door_rows():
-    front = next(s for s in JOBS["smoke"]["steps"] if s.get("name") == "the front-door contracts")
-    assert "if" not in front and "inventory" not in str(front)
+def front_step():
+    return next(s for s in JOBS["smoke"]["steps"] if s.get("name") == "the front-door contracts")
+
+
+def run_front(tmp_path, inventory, cargo_exit=0):
+    """Run the front-door step's own shell with a fake `cargo` that records its call."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "cargo.log"
+    cargo = bin_dir / "cargo"
+    cargo.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexit {cargo_exit}\n')
+    cargo.chmod(0o755)
+    summary = tmp_path / "summary.md"
+    env = {"PATH": str(bin_dir), "INVENTORY": inventory, "GITHUB_STEP_SUMMARY": str(summary)}
+    bash = shutil.which("bash")
+    assert bash, "the test needs bash, as the runner's `run:` shell is"
+    done = subprocess.run([bash, "-c", front_step()["run"]], env=env, capture_output=True, text=True)
+    return done, log.read_text() if log.exists() else "", summary.read_text() if summary.exists() else ""
+
+
+ALL_ROWS = "test --locked --test smoke -- --ignored --nocapture"
+
+
+def test_drift_does_not_stop_the_front_door_rows(tmp_path):
+    front = front_step()
+    assert "if" not in front
+    done, cargo, _ = run_front(tmp_path, "drift")
+    assert done.returncode == 0 and cargo.startswith(ALL_ROWS)
+
+
+# yaadgaar #559 item 4, ruled 2026-11-07: while the inventory drifts, every
+# 15-minute poll re-runs the rows, and C-10 creates a task each time (~96 a day).
+# Only that side effect stops. The step's verdict and the run's red stay as loud.
+
+
+def test_the_front_door_step_reads_the_inventory():
+    assert front_step()["env"]["INVENTORY"] == "${{ needs.verdict.outputs.inventory }}"
+    assert front_step()["env"]["ESTATE_PASSWORD"] == "${{ secrets.ESTATE_PASSWORD }}"
+
+
+def test_a_clean_inventory_runs_every_row_and_says_nothing_of_c10(tmp_path):
+    done, cargo, summary = run_front(tmp_path, "ok")
+    assert done.returncode == 0
+    assert cargo.strip() == ALL_ROWS
+    assert summary == ""
+
+
+@pytest.mark.parametrize("inventory", ["drift", "", "OK", "unknown"])
+def test_a_drifting_inventory_skips_c10_alone_and_says_why(tmp_path, inventory):
+    done, cargo, summary = run_front(tmp_path, inventory)
+    assert done.returncode == 0
+    assert cargo.strip() == ALL_ROWS + " --skip c10_"
+    assert "C-10" in summary and "skipped" in summary.lower()
+    assert "inventory drift" in summary.lower() and "reference.toml" in summary
+    assert f"'{inventory or 'missing'}'" in summary
+    assert "::notice" in done.stdout or "::warning" in done.stdout
+
+
+@pytest.mark.parametrize("inventory", ["ok", "drift"])
+def test_a_failing_row_still_fails_the_step(tmp_path, inventory):
+    """Skipping C-10 must hide no failure: cargo's exit status is the step's."""
+    done, _, summary = run_front(tmp_path, inventory, cargo_exit=101)
+    assert done.returncode == 101
+    if inventory != "ok":
+        assert "skipped" in summary.lower(), "the skip is stated even when a row fails"
+
+
+def test_the_c10_skip_filter_matches_exactly_the_c10_row():
+    names = re.findall(r"async fn (\w+)\(", (ROOT / "crates/front/tests/smoke.rs").read_text())
+    assert [n for n in names if "c10_" in n] == ["c10_a_task_round_trips_through_the_whole_spine"]
+    assert [n for n in names if n.startswith("c10_")] == [n for n in names if "c10_" in n]
 
 
 def test_the_verdict_job_is_confined():
