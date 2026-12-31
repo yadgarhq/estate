@@ -27,19 +27,11 @@ import verdict
 # frozen key vectors live; `conftest.run` hands it d41c07f's lines.
 SHA_694 = "694fd319a5a0f584645c736d92168d0df054a4f5"
 F694 = FIXTURES / SHA_694
-# THE ONE RENDERED OBJECT C-18 REFUSES TO MODEL (yaadgaar #1474, ADR-1898).
-# `memory-db` is a `-db` tier backed by CloudNativePG, not MariaDB, so it has no
-# `memory-db-mariadb` sibling, and `every_confined_database_tier_is_named_with_
-# its_mariadb` (crates/harness/src/reference.rs) refuses a `-db` target without
-# one. Its three operator Services (`memory-db-pg-r`, `-ro`, `-rw` on 5432) are
-# made by a `postgresql.cnpg.io/Cluster`, a class `verdict.py` does not know. Both
-# guards stay as they are: this suite does not widen either to make the object
-# pass. The real table keeps the line, and `test_the_one_refused_object_is_the_
-# only_drift` pins the drift it causes. The tests below run on the table without
-# it so that each still proves the one thing it names.
-REFUSED = "/Service//memory-db"
-REAL_TABLE = (F694 / "yadgar_render.sha256").read_bytes()
-TABLE = b"".join(ln for ln in REAL_TABLE.splitlines(keepends=True) if not ln.rstrip().endswith(REFUSED.encode()))
+# `memory-db` WAS REFUSED HERE UNTIL yaadgaar #1475 modelled its class. It is a
+# `-db` tier backed by CloudNativePG: the `-pg` Cluster `memory-db-pg` and the
+# three Services the operator makes for it (`-r`, `-ro`, `-rw` on 5432). The
+# table is now read whole; no line is filtered out before a test sees it.
+TABLE = (F694 / "yadgar_render.sha256").read_bytes()
 APP = (F694 / "yadgar.yaml").read_bytes()
 REFERENCE = verdict.REFERENCE_PATH.read_bytes()
 REAL = verdict.tomllib.loads(REFERENCE.decode())["confinement"]
@@ -74,16 +66,14 @@ def test_the_committed_reference_agrees_with_argocd_main_as_last_pinned():
     check()
 
 
-def test_the_one_refused_object_is_the_only_drift():
-    """The real table differs from the reference by `memory-db` and nothing else."""
-    assert verdict.inventory_problems(REAL_TABLE, APP, REFERENCE) == [
-        f"`{REFUSED}` renders at argocd main but is not pinned in reference.toml",
-        f"argocd main renders Service `memory-db{HOST}` but the inventory has no entry for it",
-    ]
+def test_the_real_table_at_argocd_main_has_no_drift():
+    """yaadgaar #1475: `memory-db` was the one refused object; with its class modelled there is none."""
+    assert verdict.inventory_problems(TABLE, APP, REFERENCE) == []
 
 
-def test_the_pin_holds_every_service_and_mariadb_line_of_the_render():
-    lines = [ln for ln in TABLE.decode().splitlines() if "/Service//" in ln or "/MariaDB//" in ln]
+def test_the_pin_holds_every_service_mariadb_and_cnpg_cluster_line_of_the_render():
+    kinds = ("/Service//", "/MariaDB//", "postgresql.cnpg.io/Cluster//")
+    lines = [ln for ln in TABLE.decode().splitlines() if any(k in ln for k in kinds)]
     assert sorted(REAL["rendered"]) == sorted(lines)
 
 
@@ -286,6 +276,178 @@ def test_helm_values_text_that_does_not_parse_is_red():
 
     with pytest.raises(verdict.Red, match=r"spec\.source\.helm\.values does not parse"):
         check(app=app_with(edit))
+
+
+# ── the CloudNativePG `-db` class (yaadgaar #1475) ──────────────────────────
+#
+# A `-db` tier is backed by exactly one engine: a MariaDB CR `<tier>-mariadb`
+# (Services `<cr>` and `<cr>-internal`) or a CloudNativePG Cluster `<tier>-pg`
+# (Services `<cluster>-r`, `-ro`, `-rw`). Everything else is refused: a Cluster
+# or CR under another name, one with no rendered tier, a tier with neither or
+# both, and every CloudNativePG kind other than Cluster and Database.
+
+CLUSTER = "postgresql.cnpg.io/Cluster//memory-db-pg"
+ZERO = "0" * 64
+
+
+def only_problems(add: tuple[str, ...], hosts: tuple[str, ...]) -> list[str]:
+    """The problems left once `add` is pinned and `hosts` are inventoried.
+
+    So a test sees the pairing refusal alone, not the pin and host drift that
+    any added line also causes.
+    """
+    reference = ref(
+        inventory=REAL["inventory"] + [f"{h}{HOST}:1" for h in hosts],
+        rendered=REAL["rendered"] + [f"{ZERO}  {k}" for k in add],
+    )
+    return verdict.inventory_problems(table_with(add=add), APP, reference)
+
+
+def test_an_extra_cnpg_cluster_is_red_and_names_its_three_operator_services():
+    with pytest.raises(verdict.Red) as err:
+        check(table=table_with(add=("/Service//search-db", "postgresql.cnpg.io/Cluster//search-db-pg")))
+    msg = str(err.value)
+    for face in ("-r", "-ro", "-rw"):
+        assert f"`search-db-pg{face}{HOST}`" in msg
+    assert f"`search-db-pg{HOST}`" not in msg
+
+
+def test_an_extra_cnpg_cluster_with_its_tier_pinned_and_inventoried_is_accepted():
+    """The pristine companion: a well-formed CNPG tier is not refused by the class itself."""
+    add = ("/Service//search-db", "postgresql.cnpg.io/Cluster//search-db-pg")
+    assert only_problems(add, ("search-db", "search-db-pg-r", "search-db-pg-ro", "search-db-pg-rw")) == []
+
+
+def test_a_removed_cnpg_cluster_is_red_and_leaves_its_tier_with_no_engine():
+    with pytest.raises(verdict.Red) as err:
+        check(table=table_with(drop=(CLUSTER,)))
+    msg = str(err.value)
+    assert f"`{CLUSTER}` is pinned in reference.toml but argocd main no longer renders it" in msg
+    assert f"`memory-db-pg-ro{HOST}` but argocd main renders no such Service" in msg
+    assert "`/Service//memory-db` is a `-db` tier with neither" in msg
+
+
+def test_a_changed_cnpg_cluster_digest_is_red_because_its_instances_may_have_moved():
+    with pytest.raises(verdict.Red, match=rf"`{CLUSTER}` changed at argocd main"):
+        check(table=table_with(swap={CLUSTER: "f" * 64}))
+
+
+@pytest.mark.parametrize(
+    "name, why",
+    [
+        ("memory-db-postgres", "is not named `<tier>-pg`"),
+        ("memory-pg", "backs `memory`, which is not a `-db` tier"),
+        ("search-db-pg", "backs `/Service//search-db`, which argocd main does not render"),
+    ],
+)
+def test_a_cnpg_cluster_that_pairs_with_no_db_tier_is_red(name, why):
+    key = f"postgresql.cnpg.io/Cluster//{name}"
+    stem = name.removesuffix("-pg")
+    hosts = tuple(f"{stem}-pg{f}" if name.endswith("-pg") else f"{name}{f}" for f in ("-r", "-ro", "-rw"))
+    assert only_problems((key,), hosts) == [f"`{key}` {why}"]
+
+
+def test_a_mariadb_cr_not_named_tier_mariadb_is_red():
+    key = "k8s.mariadb.com/MariaDB//memory-db-maria"
+    problems = only_problems((key,), ("memory-db-maria", "memory-db-maria-internal"))
+    assert problems == [f"`{key}` is not named `<tier>-mariadb`"]
+
+
+def test_a_db_tier_with_neither_engine_is_red():
+    assert only_problems(("/Service//search-db",), ("search-db",)) == [
+        "`/Service//search-db` is a `-db` tier with neither a MariaDB `search-db-mariadb` "
+        "nor a CloudNativePG Cluster `search-db-pg`"
+    ]
+
+
+def test_a_db_tier_with_both_engines_is_red():
+    add = ("k8s.mariadb.com/MariaDB//memory-db-mariadb",)
+    assert only_problems(add, ("memory-db-mariadb", "memory-db-mariadb-internal")) == [
+        "`/Service//memory-db` is a `-db` tier with both a MariaDB `memory-db-mariadb` "
+        "and a CloudNativePG Cluster `memory-db-pg`"
+    ]
+
+
+@pytest.mark.parametrize("kind", ["Pooler", "Backup", "ScheduledBackup", "ImageCatalog"])
+def test_a_cnpg_kind_c18_does_not_model_is_red(kind):
+    key = f"postgresql.cnpg.io/{kind}//memory-db-pg-x"
+    with pytest.raises(verdict.Red) as err:
+        check(table=table_with(add=(key,)))
+    assert f"`{key}` is a CloudNativePG kind C-18 does not model" in str(err.value)
+
+
+def test_a_cnpg_database_does_not_touch_the_inventory():
+    check(table=table_with(add=("postgresql.cnpg.io/Database//memory-db-pg-other",)))
+
+
+# One instance is what the `-ro` exclusion rests on: CloudNativePG's `-ro`
+# selects replicas, and at `instances: 1` there are none, so its EndpointSlice is
+# empty. The chart default (memory-db `database.instance.replicas: 1`) is pinned
+# by the Cluster digest; these read where the Application overrides it.
+
+
+def database(source, module="memory-db"):
+    return values(source)[module]["database"]
+
+
+@pytest.mark.parametrize("value", [2, 0, True, "1", None])
+@pytest.mark.parametrize("key", ["replicas", "instances"])
+def test_a_database_instance_count_other_than_one_is_red(key, value):
+    def edit(source):
+        database(source).setdefault("instance", {})[key] = value
+
+    with pytest.raises(verdict.Red) as err:
+        check(app=app_with(edit))
+    assert f"`memory-db.database` sets `{key}` to {value!r} in spec.source.helm.valuesObject" in str(err.value)
+    assert "`-ro`" in str(err.value)
+
+
+def test_one_database_instance_stated_in_the_values_is_not_red():
+    def edit(source):
+        database(source).setdefault("instance", {})["replicas"] = 1
+        database(source, "iam-db")["instance"]["replicas"] = 1
+
+    check(app=app_with(edit))
+
+
+def test_replicas_outside_a_database_do_not_touch_the_inventory():
+    def edit(source):
+        values(source)["memory-db"]["replicaCount"] = 3
+        values(source)["gateway"]["replicas"] = 3
+
+    check(app=app_with(edit))
+
+
+def test_managed_services_in_the_database_values_are_red():
+    def edit(source):
+        database(source)["managed"] = {"services": {"disabledDefaultServices": ["ro"]}}
+
+    with pytest.raises(verdict.Red, match=r"`memory-db\.database` sets `managed` in spec\.source\.helm\.valuesObject: "
+                       r"CloudNativePG then adds or drops Services"):
+        check(app=app_with(edit))
+
+
+def test_the_instance_keys_in_helm_values_text_or_parameters_are_red():
+    def text(source):
+        source["helm"]["values"] = "memory-db:\n  database:\n    instance: {replicas: 3}\n"
+
+    with pytest.raises(verdict.Red, match=r"`memory-db\.database` sets `replicas` to 3 in spec\.source\.helm\.values"):
+        check(app=app_with(text))
+
+    def param(value):
+        def edit(source):
+            source["helm"]["parameters"] = [{"name": "memory-db.database.instance.replicas", "value": value}]
+        return edit
+
+    with pytest.raises(verdict.Red, match=r"parameter `memory-db\.database\.instance\.replicas` sets it to '2'"):
+        check(app=app_with(param("2")))
+    check(app=app_with(param("1")))
+
+    def managed(source):
+        source["helm"]["parameters"] = [{"name": "memory-db.database.managed.services.additional", "value": "x"}]
+
+    with pytest.raises(verdict.Red, match=r"parameter `memory-db\.database\.managed\.services\.additional`"):
+        check(app=app_with(managed))
 
 
 # ── in the job: drift reds C-18 only, and only on a run that reaches the rows ─
