@@ -244,7 +244,9 @@ jobs:
       # observed red. `reference.toml` lists the nineteen run ids. Ledger 751 added
       # three targets: seven on ten addresses, so all-dropped was about 30.0s.
       # Ledger 1243 added six more: thirteen on nineteen addresses, so all-dropped
-      # is now about 57.0s.
+      # was about 57.0s. Tag P6 (2026-12-23, estate#117) added three more: sixteen
+      # targets on twenty-four addresses, so all-dropped is now about 72.0s (24
+      # addresses times `connect_timeout_ms` 3000, dialled one after another).
       #
       # `continue-on-error` IS GONE (ADR-0687). This step used to carry it, with the
       # note "removing it is deliberately NOT part of the prose correction … the
@@ -253,8 +255,9 @@ jobs:
       # workflow reports nothing. C-18 is an ORDINARY HARD CHECK — a red here fails
       # this run, which is the point. The runtime is what makes that safe to gate on:
       # had any target accepted, the connect would return at once, the row would fail,
-      # and the step would finish early — about 54s rather than 57.0s for the
-      # thirteen-target list (about 27s rather than 30.0s for the seven-target
+      # and the step would finish early — about 69s rather than 72.0s for the
+      # sixteen-target list (one timeout less; about 54s rather than 57.0s for the
+      # thirteen-target list, about 27s rather than 30.0s for the seven-target
       # list, about fifteen rather than 18.02s for the old four).
       #
       # INVENTORY DRIFT REDS THIS STEP, AND ONLY THIS STEP (yaadgaar #549, ruling
@@ -313,8 +316,8 @@ jobs:
               exit 0
             fi
             echo "This row has only ever been observed green: nineteen runs at 18.02s, six"
-            echo "3000ms drops on the old four targets. Thirteen targets on nineteen addresses"
-            echo "is about 57.0s. It is an ordinary hard check: a red here fails this"
+            echo "3000ms drops on the old four targets. Sixteen targets on twenty-four addresses"
+            echo "is about 72.0s. It is an ordinary hard check: a red here fails this"
             echo "run and is a real regression, not the old \`kindnet enforces nothing\`"
             echo "expectation, which was false. There is no deadline behind it and nothing to"
             echo "wait for. See UNOBSERVED.md and reference.toml."

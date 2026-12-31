@@ -113,7 +113,8 @@ enforcement live twelve times over. C-18 itself has only ever been observed GREE
 nineteen runs on three separate days, each at exactly `18.02s`, which is six
 3000ms drops against the four targets then declared (ledger 751 added three,
 about 30.0s; ledger 1243 added six, thirteen targets on nineteen addresses,
-about 57.0s now). `reference.toml` lists the run ids.
+about 57.0s; tag P6 added three, sixteen targets on twenty-four addresses,
+about 72.0s now). `reference.toml` lists the run ids.
 
 **The change was kind with `disableDefaultCNI` plus Cilium or Calico, in the nix
 repo (ADR-0480). It is not happening.** `yadgarhq/docs` ledger 614 is WITHDRAWN
