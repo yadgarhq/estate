@@ -82,8 +82,9 @@ other members are judged as before. The report names every applied exemption
 with its reason. An entry is a P2 finding and is not applied when:
   - it names a repository P2 does not judge (absent, outside the sweep, or in
     `exempt`);
-  - its reason is empty: nothing is left but whitespace after the forbidden
-    characters are removed;
+  - its reason is empty: every character is whitespace, forbidden, Unicode
+    category Mn, Me or Zs, or one of the blank-rendering code points U+115F,
+    U+1160, U+3164, U+FFA0 and U+2800 (a reason needs one visible character);
   - its reason holds a forbidden character: any character whose Unicode
     category is C* (Cc, Cf, Co, Cn, Cs: C0, DEL, C1 such as NEL, bidi
     overrides, zero-width space, private use, unassigned, surrogates), Zl
@@ -440,6 +441,16 @@ def _forbidden(ch):
     return cat.startswith("C") or cat in ("Zl", "Zp")
 
 
+# Characters that render blank and are not in a category `_blank` tests: Lo fillers and So braille blank.
+BLANK_CODE_POINTS = frozenset("\u115f\u1160\u3164\uffa0\u2800")
+
+
+def _blank(ch):
+    """Renders as nothing: whitespace, forbidden, Mn, Me, Zs, or a known blank code point."""
+    return (ch.isspace() or _forbidden(ch) or ch in BLANK_CODE_POINTS
+            or unicodedata.category(ch) in ("Mn", "Me", "Zs"))
+
+
 def _has_forbidden(text):
     return any(_forbidden(ch) for ch in text)
 
@@ -473,7 +484,7 @@ def hook_exemptions(value, judged, members):
             continue  # no class or an unparsable config: its own P2 finding stands
         cls, ids, req = members[name]
         for hook, why in sorted(hooks.items()):
-            if not "".join(ch for ch in why if not _forbidden(ch)).strip():
+            if all(_blank(ch) for ch in why):
                 findings.append(finding("P2", name, f"`hook_exempt` `{hook}` has an empty reason"))
             elif _has_forbidden(why):
                 findings.append(finding("P2", name, f"`hook_exempt` `{hook}` has a forbidden character "

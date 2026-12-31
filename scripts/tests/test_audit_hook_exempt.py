@@ -15,7 +15,8 @@ finding for seeder, so `hook_exempt` exempts ONE hook id for ONE repository:
   catches a typo'd id) is a P2 finding and is not applied; a value of the
   wrong shape is one finding and applies nothing (fail closed). An invisible
   character is one whose Unicode category is C* (Cc, Cf, Co, Cn, Cs), Zl or
-  Zp; a reason with no other non-whitespace character counts as empty;
+  Zp; a reason with no visible character (only whitespace, forbidden, Mn, Me, Zs
+  or a blank-rendering code point such as U+3164 or U+2800) counts as empty;
 - an absent key, or `{}`, behaves exactly as before.
 
 Every rule has a red case and a pristine companion (ADR-0646).
@@ -234,6 +235,29 @@ def test_an_empty_reason_is_a_finding_and_the_exemption_is_not_applied(reason):
 
 
 @pytest.mark.parametrize("reason", [
+    "\u0301",                # Mn, lone combining mark
+    "\u0301\u0302\u20dd",    # Mn and Me only
+    "\u3164",                # Lo, Hangul filler
+    "\u2800",                # So, braille blank
+    "\u115f\u1160",          # Lo, Hangul choseong and jungseong fillers
+    "\uffa0",                # Lo, halfwidth Hangul filler
+    "\u00a0\u3000\u2003",    # Zs only
+    " \u0301 \u3164\u2800 \u200b",   # a mix of every kind
+])
+def test_a_reason_that_renders_blank_is_an_empty_reason_and_is_not_applied(reason):
+    findings, classes = audit.hook_conformance(with_exempt(six(), {"seeder": {"boot-reads-watched": reason}}))
+    assert whats(findings) == [("seeder", "`hook_exempt` `boot-reads-watched` has an empty reason"), MISSING]
+    assert classes["deployable"]["exempted"] == {}
+
+
+@pytest.mark.parametrize("reason", ["e\u0301", "ADR-0584\u3164", "a\u2800b", "x \u0301", "\u3164why\u2800"])
+def test_a_reason_with_a_visible_character_is_still_applied(reason):
+    findings, classes = audit.hook_conformance(with_exempt(six(), {"seeder": {"boot-reads-watched": reason}}))
+    assert whats(findings) == []
+    assert classes["deployable"]["exempted"] == {"seeder": {"boot-reads-watched": reason}}
+
+
+@pytest.mark.parametrize("reason", [
     "line one\n## injected", "bell\x07", "del\x7f",
     "nel\x85next",          # Cc, C1
     "ls\u2028next",          # Zl
@@ -244,7 +268,7 @@ def test_an_empty_reason_is_a_finding_and_the_exemption_is_not_applied(reason):
     "unassigned\u0378",      # Cn
     "surrogate\ud800",       # Cs
 ])
-def test_a_control_character_in_the_reason_is_a_finding_and_is_never_printed(reason):
+def test_a_forbidden_character_in_the_reason_is_a_finding_and_is_never_printed(reason):
     snap = with_exempt(six(), {"seeder": {"boot-reads-watched": reason}})
     findings, classes = audit.hook_conformance(snap)
     assert whats(findings) == [
