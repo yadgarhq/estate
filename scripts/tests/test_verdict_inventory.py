@@ -20,15 +20,27 @@ from test_verdict_key import K_D41C07F
 
 import verdict
 
-# argocd when the pin was last copied: pin 0.55.9 with the tag pair's live
-# posture, the table and the Application at argocd main ce52379 (argocd#295, tag
-# P6), copied 2026-12-23. Before that: pin 0.51.117 at f167a24, 2026-11-07. The
-# decision-table world stays at d41c07f, where the frozen key vectors live;
-# `conftest.run` hands it d41c07f's lines.
-SHA_F16 = "ce52379c50a27eb73e6cc80f7e81a0844fec22cf"
-F16 = FIXTURES / SHA_F16
-TABLE = (F16 / "yadgar_render.sha256").read_bytes()
-APP = (F16 / "yadgar.yaml").read_bytes()
+# argocd when the pin was last copied: pin 0.86.82 (platform 0.4.1), the table
+# and the Application at argocd main 694fd31 (argocd#395), copied 2026-12-31.
+# Before that: pin 0.55.9 at ce52379 (tag P6), 2026-12-23, and pin 0.51.117 at
+# f167a24, 2026-11-07. The decision-table world stays at d41c07f, where the
+# frozen key vectors live; `conftest.run` hands it d41c07f's lines.
+SHA_694 = "694fd319a5a0f584645c736d92168d0df054a4f5"
+F694 = FIXTURES / SHA_694
+# THE ONE RENDERED OBJECT C-18 REFUSES TO MODEL (yaadgaar #1474, ADR-1898).
+# `memory-db` is a `-db` tier backed by CloudNativePG, not MariaDB, so it has no
+# `memory-db-mariadb` sibling, and `every_confined_database_tier_is_named_with_
+# its_mariadb` (crates/harness/src/reference.rs) refuses a `-db` target without
+# one. Its three operator Services (`memory-db-pg-r`, `-ro`, `-rw` on 5432) are
+# made by a `postgresql.cnpg.io/Cluster`, a class `verdict.py` does not know. Both
+# guards stay as they are: this suite does not widen either to make the object
+# pass. The real table keeps the line, and `test_the_one_refused_object_is_the_
+# only_drift` pins the drift it causes. The tests below run on the table without
+# it so that each still proves the one thing it names.
+REFUSED = "/Service//memory-db"
+REAL_TABLE = (F694 / "yadgar_render.sha256").read_bytes()
+TABLE = b"".join(ln for ln in REAL_TABLE.splitlines(keepends=True) if not ln.rstrip().endswith(REFUSED.encode()))
+APP = (F694 / "yadgar.yaml").read_bytes()
 REFERENCE = verdict.REFERENCE_PATH.read_bytes()
 REAL = verdict.tomllib.loads(REFERENCE.decode())["confinement"]
 HOST = ".yadgar.svc.cluster.local"
@@ -62,6 +74,14 @@ def test_the_committed_reference_agrees_with_argocd_main_as_last_pinned():
     check()
 
 
+def test_the_one_refused_object_is_the_only_drift():
+    """The real table differs from the reference by `memory-db` and nothing else."""
+    assert verdict.inventory_problems(REAL_TABLE, APP, REFERENCE) == [
+        f"`{REFUSED}` renders at argocd main but is not pinned in reference.toml",
+        f"argocd main renders Service `memory-db{HOST}` but the inventory has no entry for it",
+    ]
+
+
 def test_the_pin_holds_every_service_and_mariadb_line_of_the_render():
     lines = [ln for ln in TABLE.decode().splitlines() if "/Service//" in ln or "/MariaDB//" in ln]
     assert sorted(REAL["rendered"]) == sorted(lines)
@@ -91,10 +111,10 @@ def test_a_changed_service_digest_is_red_because_its_ports_may_have_moved():
 
 def test_an_extra_mariadb_cr_is_red_and_names_both_operator_services():
     with pytest.raises(verdict.Red) as err:
-        check(table=table_with(add=("k8s.mariadb.com/MariaDB//audit-db-mariadb",)))
+        check(table=table_with(add=("k8s.mariadb.com/MariaDB//search-db-mariadb",)))
     msg = str(err.value)
-    assert f"`audit-db-mariadb{HOST}`" in msg
-    assert f"`audit-db-mariadb-internal{HOST}`" in msg
+    assert f"`search-db-mariadb{HOST}`" in msg
+    assert f"`search-db-mariadb-internal{HOST}`" in msg
 
 
 def test_a_removed_mariadb_cr_is_red():
