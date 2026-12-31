@@ -42,6 +42,7 @@ pub mod client;
 pub mod mcp;
 pub mod reference;
 pub mod run;
+pub mod tiers;
 
 pub use capture::{pair_equal, Captured};
 pub use client::Edge;

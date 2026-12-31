@@ -261,46 +261,13 @@ mod tests {
         );
     }
 
-    /// Every database tier C-18 names is named on BOTH of its faces: the gRPC
-    /// Service `<tier>` and the MariaDB Service `<tier>-mariadb` behind it.
-    ///
-    /// Ledger 751: the list named `task-db` and not `task-db-mariadb`, so the
-    /// runner's reach to one database went unmeasured while the row reported
-    /// green. The pairing is structural, not a list of names — a service name in
-    /// a `.rs` file is the compiled-in dependency D80's gate refuses — so it
-    /// catches a missing `-mariadb` sibling. It cannot catch a tier that is
-    /// missing on both faces; `reference.toml` records the live Service list
-    /// the targets were measured against.
-    #[test]
-    fn every_confined_database_tier_is_named_with_its_mariadb() {
-        const MARIADB: &str = "-mariadb";
-        let r = Reference::load().expect("reference.toml parses");
-        let hosts: Vec<&str> = r
-            .confinement
-            .targets
-            .iter()
-            .map(|t| t.split(['.', ':']).next().unwrap_or(t))
-            .collect();
-        for host in &hosts {
-            let tier = host.strip_suffix(MARIADB).unwrap_or(host);
-            let mariadb = format!("{tier}{MARIADB}");
-            if host.ends_with(MARIADB) || tier.ends_with("-db") {
-                assert!(
-                    hosts.contains(&tier) && hosts.contains(&mariadb.as_str()),
-                    "C-18 names `{host}` but not both `{tier}` and `{mariadb}`; a database tier \
-                     confined on one face is reachable-unmeasured on the other"
-                );
-            }
-        }
-    }
-
     /// Every `yadgar` Service:port is a C-18 target or an explicit exclusion.
     ///
     /// Ledger 1243 (yaadgaar #362): the list named the seven database and
     /// valkey faces and none of `iam`, `task`, `project` :50052, `nats` :4222 or
     /// `gateway` :8080, so the runner's reach to the three logic tiers, the
     /// broker and the gateway's in-cluster Service was never measured. The
-    /// `-mariadb` pairing test above cannot see a tier missing on every face;
+    /// tier-class test (`tiers.rs`) cannot see a tier missing on every face;
     /// this one can, against the measured inventory in `reference.toml`.
     #[test]
     fn every_measured_service_is_a_confinement_target_or_excluded() {

@@ -181,7 +181,8 @@ class FakeGitHub:
 # Tag P6 (argocd#294, parent 0.55.9) added the tag pair and its MariaDB.
 # Yaadgaar #1474 (argocd#395, parent 0.86.82) added the agent-prompt, audit and
 # block pairs, `heat-db` and `memory`, and the four MariaDB CRs with their
-# `-internal` twins.
+# `-internal` twins. Yaadgaar #1475 added `memory-db` and the three Services
+# CloudNativePG makes for its Cluster `memory-db-pg`.
 SERVICES_ADDED_AFTER_D41 = frozenset({
     "tag", "tag-db", "tag-db-mariadb", "tag-db-mariadb-internal",
     "agent-prompt", "agent-prompt-db", "audit", "audit-db", "block", "block-db", "heat-db", "memory",
@@ -189,6 +190,7 @@ SERVICES_ADDED_AFTER_D41 = frozenset({
     "audit-db-mariadb", "audit-db-mariadb-internal",
     "block-db-mariadb", "block-db-mariadb-internal",
     "heat-db-mariadb", "heat-db-mariadb-internal",
+    "memory-db", "memory-db-pg-r", "memory-db-pg-ro", "memory-db-pg-rw",
 })
 
 

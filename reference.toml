@@ -162,16 +162,32 @@ refusal_status = 401
 # `block-db-ingress` and `heat-db-ingress` admit only their own tier (`agent-prompt`,
 # `audit`, `block`, `heat`) on 50051. No policy selects the four MariaDB pods.
 #
-# `memory-db` IS NOT A TARGET AND IS NOT IN THE INVENTORY: THE RENDER HAS IT AND
-# THIS FILE REFUSES IT (yaadgaar #1474, ADR-1898). It is a `-db` tier backed by
-# CloudNativePG, not MariaDB. It has no `memory-db-mariadb` face, so
-# `every_confined_database_tier_is_named_with_its_mariadb` (crates/harness)
-# would go red on it, and no existing exclusion class fits it. Its operator
-# Services `memory-db-pg-r`, `-ro` and `-rw` (5432, measured live 2026-12-31;
-# `-ro` has no endpoint at one instance) come from a `postgresql.cnpg.io/Cluster`,
-# which `scripts/verdict.py` does not model. Neither guard is widened to make
-# them pass. C-18 therefore stays red on `/Service//memory-db` until a task
-# models the PostgreSQL class in both places, and `smoke.yaml` keeps skipping C-10.
+# THREE TARGETS ADDED 2026-12-31 (yaadgaar #1475): `memory-db` on 50051 and
+# `memory-db-pg-r` and `memory-db-pg-rw` on 5432. yaadgaar #1474 refused them
+# (ADR-1898) because no guard modelled their class; #1475 models it rather than
+# widening one. `memory-db` is a `-db` tier backed by CloudNativePG: the
+# `postgresql.cnpg.io/Cluster` `memory-db-pg` (the `<tier>-pg` name; the memory-db
+# chart refuses a Cluster named `<tier>` itself) and the three Services the
+# operator makes for it, `-r` (every instance), `-ro` (replicas) and `-rw` (the
+# primary), all 5432. `scripts/verdict.py` pairs every `-db` tier with exactly one
+# MariaDB `<tier>-mariadb` or Cluster `<tier>-pg`, and `crates/harness/src/tiers.rs`
+# holds the targets to the class the inventory names. Read 2026-12-31 off the same
+# render (argocd main `975b3f0` carries the 694fd31 table and Application byte for
+# byte) and the live namespace: `memory-db` is headless with two endpoints;
+# `memory-db-pg-r` and `-rw` are ClusterIP Services with one endpoint each (the one
+# instance, `spec.instances: 1`). So FOUR addresses. THIRTY-ONE TARGETS ON
+# FORTY-EIGHT ADDRESSES. `memory-db-ingress` admits only `app: memory` on 50051;
+# `memory-db-pg-ingress` admits `app: memory-db` and the Cluster's own pods on
+# 5432, and the `cnpg-system` namespace on 8000 and 5432. Each is refused by
+# `estate-front-egress` like the others.
+#
+# `memory-db-pg-ro` IS IN THE INVENTORY AND EXCLUDED, NOT DIALLED. At one instance
+# it selects no pod (its EndpointSlice is empty, read 2026-12-31), so a dial is
+# refused by kube-proxy before any NetworkPolicy is read: the vacuous pass the
+# valkey note above refuses. `verdict.py` refuses an Application that sets a
+# database instance count other than 1, and the Cluster's pinned digest catches a
+# chart default that moves it. If the Cluster ever runs replicas, make `-ro` a
+# target and re-count.
 targets = [
   "iam-db.yadgar.svc.cluster.local:50051",
   "task-db.yadgar.svc.cluster.local:50051",
@@ -201,6 +217,9 @@ targets = [
   "audit.yadgar.svc.cluster.local:50052",
   "block.yadgar.svc.cluster.local:50052",
   "memory.yadgar.svc.cluster.local:50052",
+  "memory-db.yadgar.svc.cluster.local:50051",
+  "memory-db-pg-r.yadgar.svc.cluster.local:5432",
+  "memory-db-pg-rw.yadgar.svc.cluster.local:5432",
 ]
 connect_timeout_ms = 3000
 
@@ -245,8 +264,9 @@ connect_timeout_ms = 3000
 #
 # 2026-12-31 (yaadgaar #1474): the eight Services and four MariaDB CRs of pin
 # 0.86.82 that this list lacked are added, ports read from the render and from
-# `kubectl get svc`. `memory-db` and its three PostgreSQL Services are left out on
-# purpose; see the note above `targets`.
+# `kubectl get svc`. `memory-db` and its three PostgreSQL Services were left out
+# on purpose then; yaadgaar #1475 (the same day, the same render) adds them, ports
+# read from `kubectl get svc` and `get endpointslices`.
 inventory_measured = "2026-12-31"
 inventory = [
   "iam-db.yadgar.svc.cluster.local:50051",
@@ -286,17 +306,27 @@ inventory = [
   "audit-db-mariadb-internal.yadgar.svc.cluster.local:3306",
   "block-db-mariadb-internal.yadgar.svc.cluster.local:3306",
   "heat-db-mariadb-internal.yadgar.svc.cluster.local:3306",
+  "memory-db.yadgar.svc.cluster.local:50051",
+  "memory-db-pg-r.yadgar.svc.cluster.local:5432",
+  "memory-db-pg-ro.yadgar.svc.cluster.local:5432",
+  "memory-db-pg-rw.yadgar.svc.cluster.local:5432",
 ]
 
-# THE RENDER THE INVENTORY WAS LAST CHECKED AGAINST: every `/Service//` and
-# `k8s.mariadb.com/MariaDB//` line of argocd's `scripts/gates/yadgar_render.sha256`,
-# copied verbatim (yaadgaar #538). LAST RE-PINNED 2026-12-31 for pin 0.86.82 at
+# THE RENDER THE INVENTORY WAS LAST CHECKED AGAINST: every `/Service//`,
+# `k8s.mariadb.com/MariaDB//` and `postgresql.cnpg.io/Cluster//` line of argocd's
+# `scripts/gates/yadgar_render.sha256`, copied verbatim (yaadgaar #538). LAST
+# RE-PINNED 2026-12-31 (yaadgaar #1475), same pin and table: two lines added,
+# `/Service//memory-db` and `postgresql.cnpg.io/Cluster//memory-db-pg`. The
+# Cluster's digest is what holds its `spec.instances` (the chart default 1) and so
+# the `-ro` exclusion; a re-pin that moves it is a re-measure.
+#
+# Re-pinned earlier that day for pin 0.86.82 at
 # argocd main `694fd31` (argocd#395): twelve lines added (`/Service//agent-prompt`,
 # `agent-prompt-db`, `audit`, `audit-db`, `block`, `block-db`, `heat-db`, `memory`
 # and the MariaDB CRs `agent-prompt-db-mariadb`, `audit-db-mariadb`,
 # `block-db-mariadb`, `heat-db-mariadb`), none of the sixteen older lines moved
 # (`/Service//nats-headless` is still `36a93ec8`). The one `/Service/` line of that
-# table NOT copied is `/Service//memory-db`, refused (see above `targets`). Re-derived
+# table NOT copied then was `/Service//memory-db`, refused until #1475. Re-derived
 # by `helm template` of the pin with argocd's values: all 192 digests equal the table.
 #
 # Previously re-pinned 2026-12-23 for pin 0.55.9 at
@@ -345,6 +375,8 @@ rendered = [
   "a416e832c0eca636bec0baf5834acf65d6ddd5baf209019f344717562af0dc0f  /Service//audit-db",
   "ac4568cdaa216acaa7503389260ed6b98ff5b409b770625b9ae2512a308d55e0  k8s.mariadb.com/MariaDB//agent-prompt-db-mariadb",
   "fa6e18c98739f907b4b70aab5a19538f1a9381fe0401a9a5afd5d0e740f04cb0  /Service//agent-prompt",
+  "d17f2bdd99cba33dff15de1a5c9ac03050915dbab3796a431b6a9b2274316aaf  /Service//memory-db",
+  "8569b12f139b1d408fc13eee3083c21923f86cba74a287e23d2c685923cb4a38  postgresql.cnpg.io/Cluster//memory-db-pg",
   "a904e7939bb198a2bb305d3ab7a7655d9501ab3cadddd686108e1ed9ad663a4f  /Service//valkey",
 ]
 
@@ -376,6 +408,7 @@ excluded = [
   { target = "audit-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `audit-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "block-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `block-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
   { target = "heat-db-mariadb-internal.yadgar.svc.cluster.local:3306", reason = "the headless twin of `heat-db-mariadb`: the same MariaDB pod on the same 3306, which that target already dials" },
+  { target = "memory-db-pg-ro.yadgar.svc.cluster.local:5432", reason = "CloudNativePG's replica Service for `memory-db-pg`: at one instance it selects no pod and its EndpointSlice is empty, so kube-proxy refuses the dial before any NetworkPolicy is read; target it if the Cluster runs replicas" },
   { target = "nats-headless.yadgar.svc.cluster.local:4222", reason = "the headless twin of `nats`: the same broker pod on the same 4222, which `nats:4222` already dials" },
 ]
 
@@ -427,8 +460,11 @@ excluded = [
 # 72.0s and one accepting address finishes red at about 69s. AND THE 72.0s IS THE
 # SIXTEEN-TARGET LIST'S: with twenty-eight targets on forty-four addresses
 # (yaadgaar #1474, 2026-12-31) an all-dropped run takes about 132.0s and one
-# accepting address finishes red at about 129s, so a run much quicker than 132s now
-# means refusals. The first run that reaches C-18 after
+# accepting address finishes red at about 129s. AND THE 132.0s IS THE
+# TWENTY-EIGHT-TARGET LIST'S: with thirty-one targets on forty-eight addresses
+# (yaadgaar #1475, 2026-12-31) an all-dropped run takes about 144.0s (3s per
+# address) and one accepting address finishes red at about 141s, so a run much
+# quicker than 144s now means refusals. The first run that reaches C-18 after
 # ledger 1243 is the first reading
 # of the six added targets. If one of them ACCEPTS, that is a real finding: fix
 # the owning NetworkPolicy, never delete the target. Not every run reaches it: a run whose `verdict`

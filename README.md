@@ -72,7 +72,8 @@ Stated here rather than left to be inferred.
   more (`iam`, `task`, `project`, `nats` twice, `gateway`), so it now takes
   about 57.0s on nineteen; tag P6 (2026-12-23) added `tag`, `tag-db` and
   `tag-db-mariadb`, so about 72.0s on twenty-four; yaadgaar #1474 (2026-12-31) added
-  twelve for pin 0.86.82, so about 132.0s on forty-four, and `reference.toml`'s `inventory` is the closed set
+  twelve for pin 0.86.82, so about 132.0s on forty-four; yaadgaar #1475 added
+  `memory-db` and its CloudNativePG `-pg-r` and `-pg-rw`, so about 144.0s on forty-eight, and `reference.toml`'s `inventory` is the closed set
   of `yadgar` Services every target and exclusion is checked against.
   The `test result: ok ... finished in 18.02s` line was read out of the logs of
   runs `33985246084` and `34875568456`, the oldest and the newest;

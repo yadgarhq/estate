@@ -269,15 +269,38 @@ def check_consistency(app_bytes: bytes, table_bytes: bytes, pin_bytes: bytes) ->
 # ── C-18's inventory against the render (yaadgaar #538) ────────────────────
 
 # The render-table objects whose names and ports make up the `yadgar`
-# namespace's Services: a Service directly, and a MariaDB CR through the two
-# Services the mariadb-operator creates for it, `<name>` and `<name>-internal`.
-INVENTORY_OBJECTS = ("/Service/", "k8s.mariadb.com/MariaDB/")
-OPERATOR_SERVICES = {"Service": ("",), "MariaDB": ("", "-internal")}
+# namespace's Services: a Service directly, a MariaDB CR through the two
+# Services the mariadb-operator creates for it, `<name>` and `<name>-internal`,
+# and a CloudNativePG Cluster through the three CloudNativePG creates for it,
+# `<name>-r`, `<name>-ro` and `<name>-rw` (no Service has the bare name).
+INVENTORY_OBJECTS = ("/Service/", "k8s.mariadb.com/MariaDB/", "postgresql.cnpg.io/Cluster/")
+OPERATOR_SERVICES = {"Service": ("",), "MariaDB": ("", "-internal"), "Cluster": ("-r", "-ro", "-rw")}
+# THE `-db` CLASSES (yaadgaar #1475). A `-db` tier Service `<tier>` is backed by
+# exactly one engine object, named `<tier>` plus the class suffix. A Cluster is
+# never named `<tier>` itself: the memory-db chart refuses that, because the
+# chart's ServiceAccount has the tier's name and CloudNativePG adopts a
+# ServiceAccount named after its Cluster.
+DB_TIER = "-db"
+DB_CLASSES = {"MariaDB": "-mariadb", "Cluster": "-pg"}
+# The CloudNativePG kinds this file knows. A Database makes no Service. Every
+# other kind is refused until measured: a Pooler, for one, creates a Service
+# named after itself that the inventory would not count.
+CNPG_GROUP = "postgresql.cnpg.io"
+CNPG_KINDS = ("Cluster", "Database")
 # A MariaDB spec key that makes mariadb-operator create MORE Services than
 # OPERATOR_SERVICES counts: `-primary` and `-secondary` (replication, galera)
 # and `-metrics` (metrics). yaadgaar #549: the inventory cannot name them, so
 # any of these is a refusal until someone measures and extends both.
 OPERATOR_EXTRA_KEYS = ("replication", "galera", "metrics")
+# THE CLOUDNATIVEPG COUNTERPART (yaadgaar #1475). `-ro` selects replicas, and at
+# one instance there are none, so its EndpointSlice is empty and C-18 excludes it
+# rather than dial a Service kube-proxy refuses before any NetworkPolicy is read.
+# The chart default (`database.instance.replicas: 1`, rendered as the Cluster's
+# `spec.instances`) is pinned by the Cluster's digest; these keys are where the
+# Application can override it, or make CloudNativePG add or drop Services
+# (`managed.services`). An instance count must be exactly the integer 1.
+INSTANCE_KEYS = ("replicas", "instances")
+CNPG_SERVICE_KEYS = ("managed",)
 INVENTORY_DRIFT = "the C-18 inventory in reference.toml is not what argocd main renders"
 
 
@@ -323,6 +346,135 @@ def _keys_under(node, wanted, budget: "_Budget | None" = None, depth: int = 1):
     return found
 
 
+def _pairs_under(node, wanted, budget: "_Budget", depth: int = 1) -> list[tuple[str, object]]:
+    """Every `(key, value)` with a key in `wanted` anywhere in a parsed YAML tree.
+
+    The sibling of `_keys_under` for checks that read the value; the same budget
+    turns an alias fan-out into a refusal rather than a hang.
+    """
+    budget.visit(depth)
+    found = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in wanted:
+                found.append((key, value))
+            found += _pairs_under(value, wanted, budget, depth + 1)
+    elif isinstance(node, list):
+        for value in node:
+            found += _pairs_under(value, wanted, budget, depth + 1)
+    return found
+
+
+def _helm_value_trees(helm: dict, what: str) -> tuple[list[tuple[str, object]], list[str]]:
+    """`[(where, tree)]` for `valuesObject` and parsed `values`, and parse problems."""
+    trees, problems = [("valuesObject", helm.get("valuesObject"))], []
+    text = helm.get("values")
+    if text is not None:
+        try:
+            trees.append(("values", _load(text, "spec.source.helm.values") if isinstance(text, str) else text))
+        except yaml.YAMLError:
+            problems.append(f"spec.source.helm.values does not parse, so the {what} spec cannot be read")
+    return trees, problems
+
+
+def database_instance_problems(app_bytes: bytes) -> list[str]:
+    """Why a module's database may run more than one instance, or other Services.
+
+    Read where `mariadb_extra_services` reads, under every module's `database`
+    (not only the CloudNativePG ones, which is the stricter reading): an
+    `INSTANCE_KEYS` value that is not the integer 1, any `CNPG_SERVICE_KEYS` key,
+    and the same in `parameters` names. `valueFiles` and unparseable `values`
+    are already problems there.
+    """
+    helm = spec_source(app_bytes).get("helm") or {}
+    if not isinstance(helm, dict):
+        return []
+    problems = []
+    trees, _ = _helm_value_trees(helm, "database")
+    for where, tree in trees:
+        for module, body in (tree or {}).items() if isinstance(tree, dict) else ():
+            db = body.get("database") if isinstance(body, dict) else None
+            try:
+                pairs = _pairs_under(db, INSTANCE_KEYS + CNPG_SERVICE_KEYS, _Budget(f"spec.source.helm.{where}"))
+            except RecursionError:
+                raise _endless(f"spec.source.helm.{where}") from None
+            for key, value in pairs:
+                if key in CNPG_SERVICE_KEYS:
+                    problems.append(
+                        f"`{module}.database` sets `{key}` in spec.source.helm.{where}: CloudNativePG then "
+                        "adds or drops Services the inventory does not count"
+                    )
+                elif type(value) is not int or value != 1:
+                    problems.append(
+                        f"`{module}.database` sets `{key}` to {value!r} in spec.source.helm.{where}: C-18 models "
+                        "one database instance; a CloudNativePG Cluster with more gives `-ro` endpoints "
+                        "its exclusion does not dial"
+                    )
+    for param in helm.get("parameters") or []:
+        name = str(param.get("name", "")) if isinstance(param, dict) else str(param)
+        value = param.get("value") if isinstance(param, dict) else None
+        parts = name.split(".")
+        tail = set(parts[parts.index("database"):]) if "database" in parts else set()
+        if tail & set(CNPG_SERVICE_KEYS):
+            problems.append(f"Helm parameter `{name}` sets `managed`: CloudNativePG then adds or drops Services")
+        elif tail & set(INSTANCE_KEYS) and str(value).strip() != "1":
+            problems.append(
+                f"Helm parameter `{name}` sets it to {value!r}: C-18 models one database instance "
+                "(a CloudNativePG `-ro` with no endpoint)"
+            )
+    return problems
+
+
+def database_tier_problems(rendered: dict[str, str]) -> list[str]:
+    """Why a `-db` tier, a MariaDB CR or a CloudNativePG object does not fit a class.
+
+    `rendered` is every object of the table. Each MariaDB CR must be named
+    `<tier>-mariadb` and each Cluster `<tier>-pg`, where `/Service/<ns>/<tier>`
+    renders and `<tier>` ends in `-db`. Each such tier is backed by exactly one
+    of them. A CloudNativePG kind other than Cluster and Database is refused.
+    """
+    problems = []
+    tiers = set()
+    for key in rendered:
+        group, kind, ns, name = key.split("/", 3) if key.count("/") >= 3 else (key, "", "", "")
+        if group == "" and kind == "Service" and name.endswith(DB_TIER):
+            tiers.add((ns, name))
+        if group == CNPG_GROUP and kind not in CNPG_KINDS:
+            problems.append(
+                f"`{key}` is a CloudNativePG kind C-18 does not model (only {' and '.join(CNPG_KINDS)} are "
+                "known; a Pooler, for one, creates a Service the inventory would not count)"
+            )
+    backing: dict[tuple[str, str], list[str]] = {}
+    for key in sorted(rendered):
+        if not key.startswith(INVENTORY_OBJECTS) or key.startswith("/Service/"):
+            continue
+        _group, kind, ns, name = key.split("/", 3)
+        suffix = DB_CLASSES[kind]
+        tier = name.removesuffix(suffix)
+        if tier == name or not tier:
+            problems.append(f"`{key}` is not named `<tier>{suffix}`")
+        elif not tier.endswith(DB_TIER):
+            problems.append(f"`{key}` backs `{tier}`, which is not a `{DB_TIER}` tier")
+        elif (ns, tier) not in tiers:
+            problems.append(f"`{key}` backs `/Service/{ns}/{tier}`, which argocd main does not render")
+        else:
+            backing.setdefault((ns, tier), []).append(kind)
+    for ns, tier in sorted(tiers):
+        kinds = backing.get((ns, tier), [])
+        maria, pg = f"{tier}{DB_CLASSES['MariaDB']}", f"{tier}{DB_CLASSES['Cluster']}"
+        if not kinds:
+            problems.append(
+                f"`/Service/{ns}/{tier}` is a `{DB_TIER}` tier with neither a MariaDB `{maria}` "
+                f"nor a CloudNativePG Cluster `{pg}`"
+            )
+        elif len(kinds) > 1:
+            problems.append(
+                f"`/Service/{ns}/{tier}` is a `{DB_TIER}` tier with both a MariaDB `{maria}` "
+                f"and a CloudNativePG Cluster `{pg}`"
+            )
+    return problems
+
+
 def mariadb_extra_services(app_bytes: bytes) -> list[str]:
     """Why a module's MariaDB CR may render Services OPERATOR_SERVICES omits.
 
@@ -337,14 +489,7 @@ def mariadb_extra_services(app_bytes: bytes) -> list[str]:
     helm = source.get("helm") or {}
     if not isinstance(helm, dict):
         return ["spec.source.helm is not a mapping, so the MariaDB spec cannot be read"]
-    problems = []
-    trees = [("valuesObject", helm.get("valuesObject"))]
-    text = helm.get("values")
-    if text is not None:
-        try:
-            trees.append(("values", _load(text, "spec.source.helm.values") if isinstance(text, str) else text))
-        except yaml.YAMLError:
-            problems.append("spec.source.helm.values does not parse, so the MariaDB spec cannot be read")
+    trees, problems = _helm_value_trees(helm, "MariaDB")
     for where, tree in trees:
         for module, body in (tree or {}).items() if isinstance(tree, dict) else ():
             db = body.get("database") if isinstance(body, dict) else None
@@ -394,7 +539,11 @@ def inventory_problems(table_bytes: bytes, app_bytes: bytes, reference_bytes: by
     render equal the host names in `[confinement] inventory`. A re-measure
     re-pastes the lines and corrects the inventory; nothing else clears it.
     (3) No module's MariaDB values make the operator create Services those two
-    comparisons cannot see (`mariadb_extra_services`, yaadgaar #549).
+    comparisons cannot see (`mariadb_extra_services`, yaadgaar #549). (4) Every
+    `-db` tier is backed by exactly one engine of a known class, and no unknown
+    CloudNativePG kind renders (`database_tier_problems`). (5) No module's
+    database values run more than one instance or change CloudNativePG's
+    Services (`database_instance_problems`, yaadgaar #1475).
 
     The DIFFERENCES are returned, because drift reds only C-18 (ruling, Max
     2026-11-03). Input that cannot be read at all, a malformed
@@ -413,9 +562,8 @@ def inventory_problems(table_bytes: bytes, app_bytes: bytes, reference_bytes: by
         ln for ln in table_bytes.decode("utf-8", "replace").splitlines()
         if ln.strip() and not ln.startswith("#") and not ln.startswith("targetRevision")
     ]
-    live = {
-        k: d for k, d in _digest_lines(table_lines, TABLE_PATH).items() if k.startswith(INVENTORY_OBJECTS)
-    }
+    every = _digest_lines(table_lines, TABLE_PATH)
+    live = {k: d for k, d in every.items() if k.startswith(INVENTORY_OBJECTS)}
     pinned = _digest_lines(pinned_lines, "reference.toml [confinement] rendered")
 
     problems = [f"`{k}` renders at argocd main but is not pinned in reference.toml" for k in sorted(live.keys() - pinned.keys())]
@@ -445,7 +593,8 @@ def inventory_problems(table_bytes: bytes, app_bytes: bytes, reference_bytes: by
     problems += [
         f"the inventory names `{h}` but argocd main renders no such Service" for h in sorted(declared_hosts - rendered_hosts)
     ]
-    return problems + mariadb_extra_services(app_bytes)
+    problems += database_tier_problems(every)
+    return problems + mariadb_extra_services(app_bytes) + database_instance_problems(app_bytes)
 
 
 # ── GitHub ──────────────────────────────────────────────────────────────────
