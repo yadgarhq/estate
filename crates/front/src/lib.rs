@@ -153,6 +153,14 @@ pub fn listing_args(id: &str) -> Result<serde_json::Value> {
     }))
 }
 
+/// The cause a miss can have besides a broken store. [`listing_token`] derives
+/// the `page_token` from the id, which relies on task-db's keyset paging
+/// (`id > token`, `task-db/src/read.rs`). The `find_tasks` contract fixes no
+/// token format.
+const TOKEN_COUPLING: &str = " (the page_token was derived from the id, \
+    relying on task-db's keyset paging; an opaque or signed store token \
+    produces the same failure)";
+
 /// Succeed if the `find_tasks` answer lists a task with `id`.
 ///
 /// **FAIL-CLOSED.** An answer without the id is an error, with no fallback walk:
@@ -164,7 +172,7 @@ pub fn ensure_listed(id: &str, answer: &serde_json::Value) -> Result<()> {
         .with_context(|| format!("find_tasks carried no `tasks` array: {answer}"))?;
     anyhow::ensure!(
         tasks.iter().any(|t| t["id"] == serde_json::json!(id)),
-        "{id} is not on the {} task(s) the bounded page listed",
+        "{id} is not on the {} task(s) the bounded page listed{TOKEN_COUPLING}",
         tasks.len()
     );
     Ok(())
@@ -228,6 +236,25 @@ mod tests {
     #[test]
     fn the_page_holds_every_sibling_the_last_character_can_make() {
         const { assert!(LISTING_PAGE_SIZE >= 16) };
+    }
+
+    /// The literal is pinned, not only bounded: `>= 16` lets `500` through, and
+    /// `listing_args` is checked against the constant itself (ADR-0573).
+    #[test]
+    fn the_page_size_is_sixteen() {
+        assert_eq!(LISTING_PAGE_SIZE, 16);
+        assert_eq!(listing_args(ID).unwrap()["page_size"], json!(16));
+    }
+
+    /// A miss blames the store. The token is built from the id (keyset
+    /// `id > token`), so an opaque or signed store token fails the same way:
+    /// the error must name that coupling (yaadgaar 629).
+    #[test]
+    fn a_missing_id_error_names_the_token_derivation() {
+        let answer = json!({ "tasks": [row("yadgar:task:other")], "next_page_token": "" });
+        let e = ensure_listed(ID, &answer).unwrap_err().to_string();
+        assert!(e.contains("derived from the id"), "{e}");
+        assert!(e.contains("opaque"), "{e}");
     }
 
     #[test]
