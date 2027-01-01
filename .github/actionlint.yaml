@@ -9,8 +9,8 @@
 # a typo in `smoke.yaml`'s `runs-on:` still fails, because the typo will not be
 # in this list either.
 #
-# `estate-front` is the `runnerScaleSetName` in `yadgarhq/deploy`'s
-# infra/estate-front-runner.yaml.
+# `estate-front` is the `runnerScaleSetName` in `yadgarhq/argocd`'s
+# applications/estate-front-runner.yaml.
 # The two must agree, and neither reports it if they do not.
 #
 # ─────────────────────────────────────────────────────────────────────────────
