@@ -167,7 +167,8 @@ fn c18_failure_message(reachable: &[String]) -> String {
          thirty-one targets on forty-eight addresses, about 144.0s). So \
          there is no deadline to escalate and nothing to wait for, and a \
          connection that SUCCEEDS is a real regression: read estate-front-egress in \
-         yadgarhq/deploy and the target's own ingress policy in yadgar before believing this \
+         yadgarhq/argocd (manifests/estate-front/networkpolicy.yaml; it lived in the retired \
+         yadgarhq/deploy) and the target's own ingress policy in yadgar before believing this \
          row is merely stale."
     )
 }
