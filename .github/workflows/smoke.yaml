@@ -165,7 +165,7 @@ jobs:
     # step added after `decide` cannot fail and still leave `run=true` standing.
     if: needs.verdict.result == 'success' && needs.verdict.outputs.run == 'true'
     # THE SCALE SET'S NAME IS THE LABEL. `estate-front` egresses only to kube-dns,
-    # the edge, and GitHub — see `infra/estate-front/` in `yadgarhq/deploy`.
+    # the edge, and GitHub — see `manifests/estate-front/` in `yadgarhq/argocd`.
     # Until ARC is installed
     # this job has no runner and the run queues; that is stated in the README
     # rather than hidden.
