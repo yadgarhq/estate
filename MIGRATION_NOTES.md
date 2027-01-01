@@ -1,5 +1,11 @@
 # Migration notes
 
+**`yadgarhq/deploy` is retired (ADR-0803, ADR-0828).** The entries below are dated
+run logs, and their present-tense mentions of `yadgarhq/deploy` were true when
+written. What they call `infra/estate-front/` and `infra/estate-front-runner.yaml`
+there now lives in `yadgarhq/argocd` as `manifests/estate-front/` and
+`applications/estate-front-runner.yaml` (argocd be1f7eb).
+
 Everything stage 1 needs that this repository cannot do to itself. Each item is
 a cluster change, an organisation setting, or a credential ceremony.
 

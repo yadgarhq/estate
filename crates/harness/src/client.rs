@@ -41,7 +41,9 @@ fn builder(reference: &Reference) -> Result<reqwest::ClientBuilder> {
     // IN-CLUSTER NOTHING IS SET HERE. The runner pod resolves the name through a
     // `hostAliases` entry pointing at `yadgar-edge`, a stable Service on a pinned
     // ClusterIP in front of the same Envoy pods. Both are declared in
-    // `yadgarhq/deploy` (`infra/estate-front/edge-service.yaml` and
+    // `yadgarhq/argocd` (`manifests/estate-front/edge-service.yaml` and
+    // `applications/estate-front-runner.yaml`; the retired `yadgarhq/deploy` held
+    // them as `infra/estate-front/edge-service.yaml` and
     // `infra/estate-front-runner.yaml`), because applying them is a cluster
     // change and this repository applies nothing.
     //

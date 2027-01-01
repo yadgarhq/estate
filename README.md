@@ -47,7 +47,9 @@ Stated here rather than left to be inferred.
 
 - **The suite cannot run yet.** It needs three things this repository cannot do
   to itself: the `estate-front` ARC runner and the stable edge address it dials,
-  both declared in `yadgarhq/deploy`, and the identity ceremony that writes
+  both declared in `yadgarhq/argocd` (`applications/estate-front-runner.yaml` and
+  `manifests/estate-front/edge-service.yaml`; they moved there from the retired
+  `yadgarhq/deploy` under ADR-0828), and the identity ceremony that writes
   `ESTATE_PASSWORD`. All of it is in `MIGRATION_NOTES.md`. Until they exist `smoke.yaml` has no runner and no
   credential, and a dispatched run QUEUES rather than failing — which is easy to
   mistake for a passing one.
