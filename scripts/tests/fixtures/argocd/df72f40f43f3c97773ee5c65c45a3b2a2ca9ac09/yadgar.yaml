@@ -70,7 +70,7 @@ spec:
     # stamps this line, `kind/application.yaml`'s and the `platform` pin of
     # `operators-application.yaml` in the commit each tag points at (ADR-0820),
     # so each tag's examples pin that tag. In your copy, you move it.
-    targetRevision: 0.86.82
+    targetRevision: 0.104.69
     helm:
       valuesObject:
         # THIS ORGANISATION'S VALUES FOR THE PARENT CHART, READ BY infra/yadgar-app.yaml
@@ -220,6 +220,19 @@ spec:
           # audit co-deploy pin, ADR-1861); the gateway presents `gateway-client-tls`
           # on this dial too.
           block: { host: block, tls: { enabled: true, caSecret: block-tls } }
+          # DIAL to audit (audit AU10, ADR-1851 step 2; yaadgaar 1306, ADR-1918).
+          # Every gateway chart `audit.*` key is optional and `host`/`port` have no
+          # default; with both unset `POST /admin/auth-events` answers 503. `audit`
+          # below serves TLS on `audit-tls` with `clientAuth: "required"`, admits
+          # `gateway` in its NetworkPolicy, and its code admits the CN
+          # `gateway-caller` alone: the CN of `gateway-client-tls`, the leaf the
+          # gateway presents on this dial. The same block as chart#194's fixtures.
+          audit:
+            {
+              host: audit,
+              port: 50052,
+              tls: { enabled: true, caSecret: audit-tls },
+            }
           # DIAL to agent-prompt (agent-prompt AP6, ADR-1851 step 1; yaadgaar #822
           # step 3 (ii)). The hop is required in the pinned gateway chart: the chart
           # fails to render without `host`, `port` (no default) and `tls.enabled`,
@@ -744,10 +757,11 @@ spec:
         # #1173 item 2), `heat`: memory's code admits the `heat-caller` leaf to
         # `AdjustHeat` and the enumeration verb and to nothing else (ADR-1834,
         # memory M15). `memory-db` admits `memory` alone (ADR-0936,
-        # ADR-0938). `projectValidation`: `mode` is `enforcing` (the gateway always
-        # enforces name resolution since 0.17.0) and `orgGrants` matches the
-        # gateway's `enforcing` above, so the PROJECT read arm is on (ADR-1672,
-        # yaadgaar #1145). Move it with the gateway's.
+        # ADR-0938). `projectValidation`: `orgGrants` matches the gateway's
+        # `enforcing` above, so the PROJECT read arm is on (ADR-1672, yaadgaar
+        # #1145). Move it with the gateway's. `mode` IS GONE (yaadgaar 1170 option
+        # (a), ADR-1918): memory-db 0.6.4+ declares it optional and ignores it,
+        # and renders no PROJECT_VALIDATION_MODE.
         #
         # NO `className` on `memory-db`'s Cluster: it was created by parent 0.58.0
         # with the chart's empty class, so the cluster default (`standard`) bound.
@@ -761,10 +775,20 @@ spec:
           memoryDb:
             { tls: { enabled: true, clientCertSecret: memory-client-tls } }
           tag: { tls: { enabled: true, clientCertSecret: memory-client-tls } }
+          # THE queue HOP (queue P7, yaadgaar #1543 step 1): memory presents its
+          # one leaf (CN `memory-caller`) to `queue` on EnqueueWrite. The parent
+          # defaults `memory.queue` host/port/TLS; this names the leaf, which the
+          # parent requires before `queue` verifies clients. `sealKey` is NOT set:
+          # Secret `memory-seal-key` does not exist yet (step 0, Max's hand-over),
+          # and memory crash-loops on a named Secret without a `current` key.
+          # Unset, memory boots and SubmitMemory/ApplyQueuedWrite answer
+          # UNAVAILABLE (memory 0.3.11 values, ADR-1851 step 1).
+          queue: { tls: { enabled: true, clientCertSecret: memory-client-tls } }
+          # `write` joins: it applies queued writes through ApplyQueuedWrite (QU7).
           networkPolicy:
             {
               enabled: true,
-              clients: [gateway, heat],
+              clients: [gateway, heat, write],
               scrapeFrom: { namespace: observability },
             }
 
@@ -781,7 +805,13 @@ spec:
               clients: [memory],
               scrapeFrom: { namespace: observability },
             }
-          projectValidation: { mode: "enforcing", orgGrants: "enforcing" }
+          projectValidation: { orgGrants: "enforcing" }
+          # Days memory-db keeps each AdjustHeat idempotency claim and each
+          # tombstone before its sweeps delete them (memory M21, ADR-1841; yaadgaar
+          # 1432, ADR-1918). memory-db 0.6.x declares both optional (ADR-1851 step
+          # 1) with no chart default (R-b, ADR-0705); unset, neither sweep starts.
+          # Same values as task-db and block-db.
+          retention: { claimDays: 30, tombstoneDays: 30 }
           database:
             create: true
 
@@ -840,6 +870,71 @@ spec:
             }
           database:
             create: true
+
+        # ── THE QUEUE TRIO (queue P7, yaadgaar #855, #1543 step 1) ───────────────────
+        # Parent 0.102.25 adds `queue-db`, `queue` and `write` at the K-8 expand
+        # defaults (TLS on, `clientAuth: "off"`). No caller has ever run, so every
+        # server is born `required` (the memory pair's and heat pair's reasoning).
+        # Each server's client CA is its own leaf's `ca.crt` (ADR-0883): the
+        # internal CA that also issues `queue-client-tls` (CN `queue-caller`),
+        # `write-client-tls` (CN `write-caller`) and `memory-client-tls`.
+        #
+        # `queue-db` admits `queue` alone. `queue` admits its callers: `write`
+        # (ClaimWrites, SettleWrites), `memory` (EnqueueWrite) and the gateway
+        # (its QU8 notice fetch; no pinned gateway dials `queue` yet). `wiki`
+        # (QU11) joins with the pin that deploys it: this estate runs no `wiki`
+        # pod, and the ingress-peer gate refuses a label no pod carries. `write`
+        # admits the gateway only; nothing in this estate calls `write` over
+        # gRPC yet. KEDA and
+        # `prometheus-server.observability` are live on this cluster, so `write`
+        # scales on its ScaledObject (with KEDA off it renders an HPA).
+        queue-db:
+          autoscaling: { enabled: true }
+          database: { create: true }
+          tls:
+            enabled: true
+            clientAuth: "required"
+            clientCaSecret: queue-db-tls
+            clientCaSecretKey: ca.crt
+          networkPolicy:
+            {
+              enabled: true,
+              clients: [queue],
+              scrapeFrom: { namespace: observability },
+            }
+
+        queue:
+          autoscaling: { enabled: true }
+          tls:
+            enabled: true
+            clientAuth: "required"
+            clientCaSecret: queue-tls
+            clientCaSecretKey: ca.crt
+          queueDb:
+            { tls: { enabled: true, clientCertSecret: queue-client-tls } }
+          networkPolicy:
+            {
+              enabled: true,
+              clients: [gateway, memory, write],
+              scrapeFrom: { namespace: observability },
+            }
+
+        write:
+          tls:
+            enabled: true
+            clientAuth: "required"
+            clientCaSecret: write-tls
+            clientCaSecretKey: ca.crt
+          queue: { tls: { enabled: true, clientCertSecret: write-client-tls } }
+          autoscaling:
+            keda: { enabled: true }
+            prometheusServerAddress: http://prometheus-server.observability.svc.cluster.local
+          networkPolicy:
+            {
+              enabled: true,
+              clients: [gateway],
+              scrapeFrom: { namespace: observability },
+            }
 
         # ── THE D35 SEEDER: THIS ORGANISATION'S PROJECT REGISTRY ─────────────────────
         # plans/the-d35-seeder.md stage 7. THIS BLOCK IS THE ONE SOURCE OF THE

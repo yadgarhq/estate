@@ -20,19 +20,20 @@ from test_verdict_key import K_D41C07F
 
 import verdict
 
-# argocd when the pin was last copied: pin 0.86.82 (platform 0.4.1), the table
-# and the Application at argocd main 694fd31 (argocd#395), copied 2026-12-31.
-# Before that: pin 0.55.9 at ce52379 (tag P6), 2026-12-23, and pin 0.51.117 at
+# argocd when the pin was last copied: pin 0.104.69 (platform 0.4.12), the table
+# and the Application at argocd main df72f40 (after argocd#434), copied
+# 2027-01-02 (yaadgaar #1474). Before that: pin 0.86.82 at 694fd31 (argocd#395),
+# 2026-12-31, pin 0.55.9 at ce52379 (tag P6), 2026-12-23, and pin 0.51.117 at
 # f167a24, 2026-11-07. The decision-table world stays at d41c07f, where the
 # frozen key vectors live; `conftest.run` hands it d41c07f's lines.
-SHA_694 = "694fd319a5a0f584645c736d92168d0df054a4f5"
-F694 = FIXTURES / SHA_694
+SHA_DF7 = "df72f40f43f3c97773ee5c65c45a3b2a2ca9ac09"
+FDF7 = FIXTURES / SHA_DF7
 # `memory-db` WAS REFUSED HERE UNTIL yaadgaar #1475 modelled its class. It is a
 # `-db` tier backed by CloudNativePG: the `-pg` Cluster `memory-db-pg` and the
 # three Services the operator makes for it (`-r`, `-ro`, `-rw` on 5432). The
 # table is now read whole; no line is filtered out before a test sees it.
-TABLE = (F694 / "yadgar_render.sha256").read_bytes()
-APP = (F694 / "yadgar.yaml").read_bytes()
+TABLE = (FDF7 / "yadgar_render.sha256").read_bytes()
+APP = (FDF7 / "yadgar.yaml").read_bytes()
 REFERENCE = verdict.REFERENCE_PATH.read_bytes()
 REAL = verdict.tomllib.loads(REFERENCE.decode())["confinement"]
 HOST = ".yadgar.svc.cluster.local"

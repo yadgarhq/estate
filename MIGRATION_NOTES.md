@@ -122,7 +122,8 @@ about 30.0s; ledger 1243 added six, thirteen targets on nineteen addresses,
 about 57.0s; tag P6 added three, sixteen targets on twenty-four addresses,
 about 72.0s; yaadgaar #1474 added twelve, twenty-eight targets on forty-four
 addresses, about 132.0s; yaadgaar #1475 added three, thirty-one targets on
-forty-eight addresses, about 144.0s now). `reference.toml` lists the run ids.
+forty-eight addresses, about 144.0s; yaadgaar #1474 added four for pin 0.104.69,
+thirty-five targets on fifty-five addresses, about 165.0s now). `reference.toml` lists the run ids.
 
 **The change was kind with `disableDefaultCNI` plus Cilium or Calico, in the nix
 repo (ADR-0480). It is not happening.** `yadgarhq/docs` ledger 614 is WITHDRAWN
