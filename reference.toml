@@ -198,6 +198,17 @@ refusal_status = 401
 # refused by `estate-front-egress` like the others. `harness/src/tiers.rs` holds
 # `queue-db` to the MariaDB class, so `queue-db-mariadb` must be dialled.
 #
+# ONE TARGET ADDED 2027-01-02 (yaadgaar #1572, third catch-up), for argocd pin
+# 0.105.13 (argocd main `cd04713`; argocd#441, `197255f`, deployed `recall`). The
+# only Service, MariaDB CR or Cluster line the move added is `/Service//recall`.
+# Read off argocd's committed table and off the live `yadgar` namespace (the
+# `yadgar` Application is Synced at 0.105.13; `kubectl get svc`, `get
+# endpointslices`): `recall` serves 50052, headless, with two endpoints, so TWO
+# ADDRESSES. THIRTY-SIX TARGETS ON FIFTY-SEVEN ADDRESSES. `recall` is not a `-db`
+# tier, so `harness/src/tiers.rs` asks for no engine face. The pin states recall at
+# `clientAuth: "required"` with a policy admitting `gateway` alone, so it is refused
+# by `estate-front-egress` like the others.
+#
 # `memory-db-pg-ro` IS IN THE INVENTORY AND EXCLUDED, NOT DIALLED. At one instance
 # it selects no pod (its EndpointSlice is empty, read 2026-12-31), so a dial is
 # refused by kube-proxy before any NetworkPolicy is read: the vacuous pass the
@@ -241,6 +252,7 @@ targets = [
   "queue-db.yadgar.svc.cluster.local:50051",
   "queue-db-mariadb.yadgar.svc.cluster.local:3306",
   "write.yadgar.svc.cluster.local:50052",
+  "recall.yadgar.svc.cluster.local:50052",
 ]
 connect_timeout_ms = 3000
 
@@ -290,6 +302,8 @@ connect_timeout_ms = 3000
 # read from `kubectl get svc` and `get endpointslices`. 2027-01-02 (yaadgaar #1474
 # again): `queue`, `queue-db`, `write` and the MariaDB CR `queue-db-mariadb` of pin
 # 0.104.69 are added, ports read from the render and from `kubectl get svc`.
+# 2027-01-02 (yaadgaar #1572): `recall` of pin 0.105.13 is added, port read from the
+# render and from `kubectl get svc`.
 inventory_measured = "2027-01-02"
 inventory = [
   "iam-db.yadgar.svc.cluster.local:50051",
@@ -338,12 +352,18 @@ inventory = [
   "queue-db-mariadb.yadgar.svc.cluster.local:3306",
   "queue-db-mariadb-internal.yadgar.svc.cluster.local:3306",
   "write.yadgar.svc.cluster.local:50052",
+  "recall.yadgar.svc.cluster.local:50052",
 ]
 
 # THE RENDER THE INVENTORY WAS LAST CHECKED AGAINST: every `/Service//`,
 # `k8s.mariadb.com/MariaDB//` and `postgresql.cnpg.io/Cluster//` line of argocd's
 # `scripts/gates/yadgar_render.sha256`, copied verbatim (yaadgaar #538). LAST
-# RE-PINNED 2027-01-02 (yaadgaar #1474) for pin 0.104.69 at argocd main `df72f40`:
+# RE-PINNED 2027-01-02 (yaadgaar #1572) for pin 0.105.13 at argocd main `cd04713`
+# (argocd#441, `197255f`, deployed `recall`): one line added, `/Service//recall`;
+# none of the thirty-four older lines moved (a diff of the table's Service, MariaDB
+# and Cluster lines against the 0.104.69 table).
+#
+# Re-pinned 2027-01-02 (yaadgaar #1474) for pin 0.104.69 at argocd main `df72f40`:
 # four lines added (`/Service//queue`, `/Service//queue-db`, `/Service//write`,
 # `k8s.mariadb.com/MariaDB//queue-db-mariadb`), none of the thirty older lines
 # moved. Re-derived by `helm template` of the pin: all 215 digests equal the table.
@@ -414,6 +434,7 @@ rendered = [
   "5438c69fccdce41b49511f0152503f990242cfb837e878394efe635e4c2ea035  /Service//queue-db",
   "9ba16f7ed0a72cd25ee48be9805699d31a584effd89547e0d6c89b4363457817  k8s.mariadb.com/MariaDB//queue-db-mariadb",
   "ae73db014bd140df87ced6594657ab44c0d4a5bf2c2c46c1b58b48a8f3476720  /Service//write",
+  "243a6362a20a2265e27adfd87da24f5df998da8f3415de6499c8904045fdd961  /Service//recall",
   "a904e7939bb198a2bb305d3ab7a7655d9501ab3cadddd686108e1ed9ad663a4f  /Service//valkey",
 ]
 
@@ -504,7 +525,10 @@ excluded = [
 # address) and one accepting address finishes red at about 141s. AND THE 144.0s IS
 # THE THIRTY-ONE-TARGET LIST'S: with thirty-five targets on fifty-five addresses
 # (yaadgaar #1474, 2027-01-02) an all-dropped run takes about 165.0s and one
-# accepting address finishes red at about 162s, so a run much quicker than 165s
+# accepting address finishes red at about 162s. AND THE 165.0s IS THE
+# THIRTY-FIVE-TARGET LIST'S: with thirty-six targets on fifty-seven addresses
+# (yaadgaar #1572, 2027-01-02) an all-dropped run takes about 171.0s and one
+# accepting address finishes red at about 168s, so a run much quicker than 171s
 # now means refusals. The first run that reaches C-18 after
 # ledger 1243 is the first reading
 # of the six added targets. If one of them ACCEPTS, that is a real finding: fix

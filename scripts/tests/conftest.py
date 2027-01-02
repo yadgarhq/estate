@@ -185,6 +185,7 @@ class FakeGitHub:
 # CloudNativePG makes for its Cluster `memory-db-pg`. Yaadgaar #1474 again
 # (argocd#430, parent 0.102.25; still at 0.104.69) added `queue`, `queue-db`,
 # `write`, and the MariaDB CR `queue-db-mariadb` with its `-internal` twin.
+# Yaadgaar #1572 (argocd#441, parent 0.105.13) added `recall`.
 SERVICES_ADDED_AFTER_D41 = frozenset({
     "tag", "tag-db", "tag-db-mariadb", "tag-db-mariadb-internal",
     "agent-prompt", "agent-prompt-db", "audit", "audit-db", "block", "block-db", "heat-db", "memory",
@@ -194,6 +195,7 @@ SERVICES_ADDED_AFTER_D41 = frozenset({
     "heat-db-mariadb", "heat-db-mariadb-internal",
     "memory-db", "memory-db-pg-r", "memory-db-pg-ro", "memory-db-pg-rw",
     "queue", "queue-db", "write", "queue-db-mariadb", "queue-db-mariadb-internal",
+    "recall",
 })
 
 
