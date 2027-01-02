@@ -47,7 +47,10 @@
 //! all-dropped, red at about 129s. Yaadgaar #1475 (2026-12-31) added `memory-db`
 //! and its CloudNativePG Services `memory-db-pg-r` and `-rw` (`-ro` is excluded:
 //! no endpoint at one instance): thirty-one targets on forty-eight addresses,
-//! about 144.0s all-dropped, red at about 141s.
+//! about 144.0s all-dropped, red at about 141s. Yaadgaar #1474 again
+//! (2027-01-02, argocd pin 0.104.69) added `queue`, `queue-db`, `queue-db-mariadb`
+//! and `write`: thirty-five targets on fifty-five addresses, about 165.0s
+//! all-dropped, red at about 162s.
 //!
 //! **THE DEADLINE MACHINERY IS GONE, AND IT WAS REMOVED RATHER THAN RE-DATED
 //! (ADR-0687).** This file carried a paragraph reading "**THE RED CARRIES A
@@ -164,7 +167,9 @@ fn c18_failure_message(reachable: &[String]) -> String {
          ledger 1243 six more, thirteen targets on nineteen addresses, about 57.0s; \
          tag P6 three more, about 72.0s; yaadgaar #1474 twelve more, twenty-eight \
          targets on forty-four addresses, about 132.0s; yaadgaar #1475 three more, \
-         thirty-one targets on forty-eight addresses, about 144.0s). So \
+         thirty-one targets on forty-eight addresses, about 144.0s; yaadgaar #1474 \
+         four more for pin 0.104.69, thirty-five targets on fifty-five addresses, \
+         about 165.0s). So \
          there is no deadline to escalate and nothing to wait for, and a \
          connection that SUCCEEDS is a real regression: read estate-front-egress in \
          yadgarhq/argocd (manifests/estate-front/networkpolicy.yaml; it lived in the retired \
