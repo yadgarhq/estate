@@ -77,7 +77,8 @@ Stated here rather than left to be inferred.
   twelve for pin 0.86.82, so about 132.0s on forty-four; yaadgaar #1475 added
   `memory-db` and its CloudNativePG `-pg-r` and `-pg-rw`, so about 144.0s on forty-eight;
   yaadgaar #1474 (2027-01-02) added `queue`, `queue-db`, `queue-db-mariadb` and `write`
-  for pin 0.104.69, so about 165.0s on fifty-five, and `reference.toml`'s `inventory` is the closed set
+  for pin 0.104.69, so about 165.0s on fifty-five; yaadgaar #1572 (2027-01-02) added
+  `recall` for pin 0.105.13, so about 171.0s on fifty-seven, and `reference.toml`'s `inventory` is the closed set
   of `yadgar` Services every target and exclusion is checked against.
   The `test result: ok ... finished in 18.02s` line was read out of the logs of
   runs `33985246084` and `34875568456`, the oldest and the newest;

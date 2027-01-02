@@ -50,7 +50,9 @@
 //! about 144.0s all-dropped, red at about 141s. Yaadgaar #1474 again
 //! (2027-01-02, argocd pin 0.104.69) added `queue`, `queue-db`, `queue-db-mariadb`
 //! and `write`: thirty-five targets on fifty-five addresses, about 165.0s
-//! all-dropped, red at about 162s.
+//! all-dropped, red at about 162s. Yaadgaar #1572 (2027-01-02, argocd pin 0.105.13)
+//! added `recall`: thirty-six targets on fifty-seven addresses, about 171.0s
+//! all-dropped, red at about 168s.
 //!
 //! **THE DEADLINE MACHINERY IS GONE, AND IT WAS REMOVED RATHER THAN RE-DATED
 //! (ADR-0687).** This file carried a paragraph reading "**THE RED CARRIES A
@@ -169,7 +171,8 @@ fn c18_failure_message(reachable: &[String]) -> String {
          targets on forty-four addresses, about 132.0s; yaadgaar #1475 three more, \
          thirty-one targets on forty-eight addresses, about 144.0s; yaadgaar #1474 \
          four more for pin 0.104.69, thirty-five targets on fifty-five addresses, \
-         about 165.0s). So \
+         about 165.0s; yaadgaar #1572 one more, `recall` for pin 0.105.13, thirty-six \
+         targets on fifty-seven addresses, about 171.0s). So \
          there is no deadline to escalate and nothing to wait for, and a \
          connection that SUCCEEDS is a real regression: read estate-front-egress in \
          yadgarhq/argocd (manifests/estate-front/networkpolicy.yaml; it lived in the retired \
